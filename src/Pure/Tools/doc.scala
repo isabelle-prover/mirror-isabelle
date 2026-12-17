@@ -87,7 +87,7 @@ object Doc {
         }))
   }
 
-  def main_contents(): Contents = {
+  def main_contents(lines: List[(Path, String)] = contents_lines()): Contents = {
     val result = new mutable.ListBuffer[Section]
     val entries = new mutable.ListBuffer[Entry]
     var section: Option[Section] = None
@@ -107,7 +107,7 @@ object Doc {
     val Section_ = """^(\S.*)\s*$""".r
     val Entry_ = """^\s+(\S+)\s+(.+)\s*$""".r
 
-    for ((dir, line) <- contents_lines()) {
+    for ((dir, line) <- lines) {
       line match {
         case Section_(text) =>
           Library.try_unsuffix("!", text) match {
