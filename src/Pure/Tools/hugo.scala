@@ -79,8 +79,8 @@ object Hugo {
       val theme_dir = site_dir + Path.basic("theme")
 
       if (symlinks) {
-        Isabelle_System.symlink(config_file, dir)
-        Isabelle_System.symlink(theme_dir, themes_dir + Path.basic(theme))
+        Isabelle_System.symlink(config_file.absolute, dir)
+        Isabelle_System.symlink(theme_dir.absolute, themes_dir + Path.basic(theme))
       }
       else {
         Isabelle_System.copy_file(config_file, dir)
