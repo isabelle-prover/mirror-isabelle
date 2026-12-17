@@ -331,11 +331,29 @@ fun shift_disj th =
 
 fun disj_assoc_conv ct = shift_disj (split_disj (Thm.reflexive ct));
 
+(* EX j:{1..D}. EX b:B. P from cpmi and cppi with an empty set B, evaluated to False before the
+   simplifier normalizes the whole formula: the body P is not needed, and it can be large, e.g. the
+   expansion of the previously eliminated quantifier *)
+
+fun bex_empty_false ct =
+  let val cP = Thm.dest_arg ct in
+    \<^instantiate>\<open>P = cP in lemma \<open>Bex {} P \<equiv> False\<close> for P :: \<open>int \<Rightarrow> bool\<close> by simp\<close>
+  end;
+
+fun bex_empty_conv ctxt ct =
+  (case Thm.term_of ct of
+    \<^Const_>\<open>HOL.disj for _ _\<close> => Conv.binop_conv (bex_empty_conv ctxt) ct
+  | \<^Const_>\<open>Bex _ for _ \<open>Abs (_, _, \<^Const_>\<open>Bex _ for \<^Const_>\<open>bot _\<close> _\<close>)\<close>\<close> =>
+      Conv.arg_conv (Conv.abs_conv (K bex_empty_false) ctxt) ct
+  | _ => Conv.all_conv ct);
+
 in
 
 (* bounded quantification over integer intervals, e.g. EX j:{1..D} from cpmi and cppi in
    cooperex_conv, expanded one instance at a time *)
-fun eval_conv ctxt norm = eval_simp_conv ctxt then_conv expand_conv ctxt norm then_conv disj_assoc_conv;
+fun eval_conv ctxt norm =
+  bex_empty_conv ctxt then_conv eval_simp_conv ctxt then_conv expand_conv ctxt norm
+  then_conv disj_assoc_conv;
 
 end;
 
