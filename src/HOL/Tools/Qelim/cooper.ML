@@ -140,25 +140,69 @@ val int_plus1_conv = Numeral_Conv.plus1_conv \<^ctyp>\<open>int\<close>;
 
 fun is_nonneg_number t = (case perhaps_number t of SOME n => n >= 0 | NONE => false);
 
-fun expand_eval_conv ctxt = eval_simp_conv ctxt then_conv expand_conv ctxt
+(* Instances of a body normalized by linearize_conv, with the bound variable ordered last: only the
+   constant parts c * i + k of the linear terms, where the bound variable was replaced by the number
+   i, need to be evaluated, and the atoms that became ground need to be decided. *)
 
-and expand_conv ctxt ct =
+fun numeral_tail_conv ctxt ct =
   (case Thm.term_of ct of
-    \<^Const_>\<open>Bex _ for \<^Const_>\<open>atLeastAtMost \<^Type>\<open>int\<close> for i j\<close> _\<close> =>
+    \<^Const_>\<open>plus _ for \<^Const_>\<open>times _ for _ v\<close> _\<close> =>
+      if is_number v then eval_simp_conv ctxt ct else Conv.arg_conv (numeral_tail_conv ctxt) ct
+  | _ => Conv.all_conv ct);
+
+fun inst_atom_conv ctxt ct =
+  let
+    val th =
+      (case Thm.term_of ct of
+        _ $ _ $ _ => Conv.binop_conv (numeral_tail_conv ctxt) ct
+      | _ => Thm.reflexive ct);
+    val rhs = Thm.rhs_of th;
+  in
+    if Term.exists_subterm is_Free (Thm.term_of rhs) then
+      th
+    else
+      Thm.transitive th (eval_simp_conv ctxt rhs)
+  end;
+
+fun inst_conv ctxt ct =
+  (case Thm.term_of ct of
+    \<^Const_>\<open>HOL.conj for _ _\<close> => (Conv.binop_conv (inst_conv ctxt) then_conv bool_conv) ct
+  | \<^Const_>\<open>HOL.disj for _ _\<close> => (Conv.binop_conv (inst_conv ctxt) then_conv bool_conv) ct
+  | \<^Const_>\<open>Not for _\<close> => (Conv.arg_conv (inst_conv ctxt) then_conv bool_conv) ct
+  | \<^Const_>\<open>True\<close> => Thm.reflexive ct
+  | \<^Const_>\<open>False\<close> => Thm.reflexive ct
+  | _ => inst_atom_conv ctxt ct);
+
+fun expand_eval_conv ctxt = eval_simp_conv ctxt then_conv expand_conv ctxt NONE
+
+(* norm: optional conversion that normalizes the body of a bounded quantifier, given its bound
+   variable as a free variable, such that inst_conv suffices to evaluate its instances; otherwise,
+   each instance is evaluated with the simplifier *)
+and expand_conv ctxt norm ct =
+  (case Thm.term_of ct of
+    \<^Const_>\<open>Bex _ for \<^Const_>\<open>atLeastAtMost \<^Type>\<open>int\<close> for i j\<close> P\<close> =>
       if is_nonneg_number i andalso is_number j then
-        let
-          val (cS, cP) = Thm.dest_binop ct;
-          val (ci, cj) = Thm.dest_binop cS;
-          val th = \<^instantiate>\<open>A = ct in lemma \<open>A \<equiv> False \<or> A\<close> for A :: bool by simp\<close>;
-          val cL = Thm.dest_arg1 (Thm.rhs_of th);
-        in expand_bex_interval ctxt cL ci cj cP th end
+        (case (norm, P) of
+          (SOME norm, Abs _) =>
+            let
+              val th = Conv.arg_conv (Conv.abs_conv (fn (cJ, _) => norm cJ) ctxt) ct;
+            in Thm.transitive th (expand_bex ctxt (inst_conv ctxt) (Thm.rhs_of th)) end
+        | _ => expand_bex ctxt (expand_eval_conv ctxt) ct)
       else Conv.all_conv ct
-  | _ $ _ => (Conv.comb_conv (expand_conv ctxt) then_conv bool_conv) ct
+  | _ $ _ => (Conv.comb_conv (expand_conv ctxt norm) then_conv bool_conv) ct
   | _ => Conv.all_conv ct)
+
+and expand_bex ctxt inst ct =
+  let
+    val (cS, cP) = Thm.dest_binop ct;
+    val (ci, cj) = Thm.dest_binop cS;
+    val th = \<^instantiate>\<open>A = ct in lemma \<open>A \<equiv> False \<or> A\<close> by simp\<close>;
+    val cL = Thm.dest_arg1 (Thm.rhs_of th);
+  in expand_bex_interval ctxt inst cL ci cj cP th end
 
 (* th: Bex {i0..j} P == L \/ Bex {i..j} P where L (given as cL) is the disjunction of the evaluated
    instances i0, ..., i - 1; tail-recursive to avoid deep recursion *)
-and expand_bex_interval ctxt cL ci cj cP th =
+and expand_bex_interval ctxt inst cL ci cj cP th =
   let val le = int_le_conv ci cj in
     (case Thm.term_of (Thm.rhs_of le) of
       \<^Const_>\<open>False\<close> =>
@@ -182,12 +226,12 @@ and expand_bex_interval ctxt cL ci cj cP th =
               plus1
             |> Thm.transitive th
             |> Conv.fconv_rule (Conv.arg_conv (Conv.arg1_conv
-                (Conv.arg_conv (expand_eval_conv ctxt) then_conv bool_conv)));
+                (Conv.arg_conv inst then_conv bool_conv)));
           val cL' = Thm.dest_arg1 (Thm.rhs_of th');
         in
           (case Thm.term_of cL' of
             \<^Const_>\<open>True\<close> => Conv.fconv_rule (Conv.arg_conv bool_conv) th'
-          | _ => expand_bex_interval ctxt cL' ck cj cP th')
+          | _ => expand_bex_interval ctxt inst cL' ck cj cP th')
         end)
   end;
 
@@ -241,9 +285,17 @@ in
 
 (* bounded quantification over integer intervals, e.g. EX j:{1..D} from cpmi and cppi in
    cooperex_conv, expanded one instance at a time *)
-fun eval_conv ctxt = expand_eval_conv ctxt then_conv disj_assoc_conv;
+fun eval_conv ctxt norm = eval_simp_conv ctxt then_conv expand_conv ctxt norm then_conv disj_assoc_conv;
 
 end;
+
+fun literals_conv bops uops env cv =
+ let fun h t =
+  (case Thm.term_of t of
+    b $ _ $ _ => if member (op aconv) bops b then Conv.binop_conv h t else cv env t
+  | u $ _ => if member (op aconv) uops u then Conv.arg_conv h t else cv env t
+  | _ => cv env t)
+ in h end;
 
 (* recognising cterm without moving to terms *)
 
@@ -748,8 +800,19 @@ fun elim_conv ctxt vs ct =
 
 in
 
+(* EX x. P == R for P in NNF, without quantifiers and normalized by linearize_conv for x :: vs:
+   R is without quantifiers, its top-level disjunction is nested to the right and its atoms are
+   normalized as linearize_conv will do for the next quantifier (vs); the bodies of the bounded
+   quantifiers from the elimination are normalized once and before their expansion, such that the
+   instances need not be normalized again *)
 fun cooperex_conv ctxt vs =
-  unify ctxt then_conv elim_conv ctxt vs then_conv simp_thms_conv ctxt then_conv eval_conv ctxt;
+  let
+    fun norm cJ =
+      literals_conv [HOLogic.conj, HOLogic.disj] [] (vs @ [Thm.term_of cJ]) (linearize_conv ctxt);
+  in
+    unify ctxt then_conv elim_conv ctxt vs then_conv simp_thms_conv ctxt
+    then_conv eval_conv ctxt (SOME norm)
+  end;
 
 end
 
@@ -758,14 +821,6 @@ val () =
     val ct = \<^cterm>\<open>\<exists>x::int. 5 * x = 1 * y + 0 \<and> 1 * x \<noteq> 1 * z + 0\<close>;
     val th = cooperex_conv \<^context> [\<^term>\<open>y::int\<close>, \<^term>\<open>z::int\<close>] ct;
   in \<^assert> (Thm.term_of (Thm.rhs_of th) aconv \<^term>\<open>5 dvd y \<and> y \<noteq> 5 * (z::int)\<close>) end;
-
-fun literals_conv bops uops env cv =
- let fun h t =
-  case Thm.term_of t of
-   b$_$_ => if member (op aconv) bops b then Conv.binop_conv h t else cv env t
- | u$_ => if member (op aconv) uops u then Conv.arg_conv h t else cv env t
- | _ => cv env t
- in h end;
 
 fun integer_nnf_conv ctxt env =
   nnf_conv ctxt then_conv literals_conv [HOLogic.conj, HOLogic.disj] [] env (linearize_conv ctxt);
