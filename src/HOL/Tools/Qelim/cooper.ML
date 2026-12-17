@@ -136,19 +136,69 @@ val bool_conv =
   |> Conv.try_conv;
 
 val int_le_conv = Numeral_Conv.le_neg_conv \<^ctyp>\<open>int\<close>;
+val int_less_conv = Numeral_Conv.less_neg_conv \<^ctyp>\<open>int\<close>;
+val int_plus_conv = Numeral_Conv.plus_neg_conv \<^ctyp>\<open>int\<close>;
 val int_plus1_conv = Numeral_Conv.plus1_conv \<^ctyp>\<open>int\<close>;
 
 fun is_nonneg_number t = (case perhaps_number t of SOME n => n >= 0 | NONE => false);
 
-(* Instances of a body normalized by linearize_conv, with the bound variable ordered last: only the
-   constant parts c * i + k of the linear terms, where the bound variable was replaced by the number
-   i, need to be evaluated, and the atoms that became ground need to be decided. *)
+(* numerals in the normal form of Numeral_Conv: 0, 1, numeral n, - 1 and - numeral n *)
+fun is_normal_number t =
+  (case t of
+    \<^Const_>\<open>uminus _ for \<^Const_>\<open>one_class.one _\<close>\<close> => true
+  | \<^Const_>\<open>uminus _ for \<^Const_>\<open>numeral _ for _\<close>\<close> => true
+  | \<^Const_>\<open>zero_class.zero _\<close> => true
+  | \<^Const_>\<open>one_class.one _\<close> => true
+  | \<^Const_>\<open>numeral _ for \<^Const_>\<open>Num.One\<close>\<close> => false
+  | \<^Const_>\<open>numeral _ for _\<close> => true
+  | _ => false);
+
+(* t == t' for a linear term t of an instance of a body normalized by linearize_conv, with the
+   bound variable ordered last and replaced by the number i: t' is t with its constant part
+   c * i + k evaluated to a numeral, which is all that needs to be evaluated in the linear terms of
+   the instances; the coefficient c is 1 or - 1, since the coefficients of the eliminated variable
+   are 1 after unify *)
 
 fun numeral_tail_conv ctxt ct =
   (case Thm.term_of ct of
-    \<^Const_>\<open>plus _ for \<^Const_>\<open>times _ for _ v\<close> _\<close> =>
-      if is_number v then eval_simp_conv ctxt ct else Conv.arg_conv (numeral_tail_conv ctxt) ct
+    \<^Const_>\<open>plus _ for \<^Const_>\<open>times _ for c v\<close> k\<close> =>
+      if not (is_number v) then
+        Conv.arg_conv (numeral_tail_conv ctxt) ct
+      else if not (is_normal_number v andalso is_normal_number k) then
+        eval_simp_conv ctxt ct
+      else
+        let
+          val (cci, ck) = Thm.dest_binop ct;
+          val ci = Thm.dest_arg cci;
+        in
+          (case c of
+            \<^Const_>\<open>one_class.one _\<close> =>
+              let
+                val th = \<^instantiate>\<open>i = ci and k = ck in
+                  lemma \<open>1 * i + k \<equiv> i + k\<close> for i k :: int by simp\<close>;
+              in Thm.transitive th (int_plus_conv ci ck) end
+          | \<^Const_>\<open>uminus _ for \<^Const_>\<open>one_class.one _\<close>\<close> =>
+              let
+                val th = \<^instantiate>\<open>i = ci and k = ck in
+                  lemma \<open>- 1 * i + k \<equiv> - i + k\<close> for i k :: int by simp\<close>;
+              in Thm.transitive th (int_plus_conv (Thm.dest_arg1 (Thm.rhs_of th)) ck) end
+          | _ => eval_simp_conv ctxt ct)
+        end
   | _ => Conv.all_conv ct);
+
+fun ground_atom_conv ctxt ct =
+  (case Thm.term_of ct of
+    \<^Const_>\<open>less \<^Type>\<open>int\<close> for m n\<close> =>
+      if is_normal_number m andalso is_normal_number n then
+        let val (cm, cn) = Thm.dest_binop ct in int_less_conv cm cn end
+      else
+        eval_simp_conv ctxt ct
+  | \<^Const_>\<open>less_eq \<^Type>\<open>int\<close> for m n\<close> =>
+      if is_normal_number m andalso is_normal_number n then
+        let val (cm, cn) = Thm.dest_binop ct in int_le_conv cm cn end
+      else
+        eval_simp_conv ctxt ct
+  | _ => eval_simp_conv ctxt ct);
 
 fun inst_atom_conv ctxt ct =
   let
@@ -161,7 +211,7 @@ fun inst_atom_conv ctxt ct =
     if Term.exists_subterm is_Free (Thm.term_of rhs) then
       th
     else
-      Thm.transitive th (eval_simp_conv ctxt rhs)
+      Thm.transitive th (ground_atom_conv ctxt rhs)
   end;
 
 fun inst_conv ctxt ct =
@@ -411,12 +461,18 @@ fun decomp_minf x dvd inS [bseteq,bsetneq,bsetlt, bsetle, bsetgt,
 fun provelin ctxt t = Goal.prove ctxt [] [] t
   (fn _ => EVERY [simp_tac (put_simpset lin_ss ctxt) 1, TRY (Lin_Arith.tac ctxt 1)]);
 fun linear_cmul 0 tm = zero
-  | linear_cmul n tm = case tm of
-      Const (\<^const_name>\<open>Groups.plus\<close>, _) $ a $ b => addC $ linear_cmul n a $ linear_cmul n b
-    | Const (\<^const_name>\<open>Groups.times\<close>, _) $ c $ x => mulC $ numeral1 (fn m => n * m) c $ x
-    | Const (\<^const_name>\<open>Groups.minus\<close>, _) $ a $ b => subC $ linear_cmul n a $ linear_cmul n b
-    | (m as Const (\<^const_name>\<open>Groups.uminus\<close>, _)) $ a => m $ linear_cmul n a
-    | _ => numeral1 (fn m => n * m) tm;
+  | linear_cmul n tm =
+      if is_number tm then
+        numeral1 (fn m => n * m) tm
+      else
+        (case tm of
+          Const (\<^const_name>\<open>Groups.plus\<close>, _) $ a $ b =>
+            addC $ linear_cmul n a $ linear_cmul n b
+        | Const (\<^const_name>\<open>Groups.times\<close>, _) $ c $ x => mulC $ numeral1 (fn m => n * m) c $ x
+        | Const (\<^const_name>\<open>Groups.minus\<close>, _) $ a $ b =>
+            subC $ linear_cmul n a $ linear_cmul n b
+        | (m as Const (\<^const_name>\<open>Groups.uminus\<close>, _)) $ a => m $ linear_cmul n a
+        | _ => numeral1 (fn m => n * m) tm);
 fun earlier [] x y = false
   | earlier (h::t) x y =
     if h aconv y then false else if h aconv x then true else earlier t x y;
