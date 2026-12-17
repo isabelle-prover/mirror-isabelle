@@ -408,6 +408,121 @@ proof-
  ultimately show ?thesis by blast
 qed
 
+subsubsection \<open>Pointwise versions\<close>
+
+text \<open>
+  The following lemmas are stated for a fixed \<open>x\<close>, so that the proofs for a formula can be combined from
+  those for its subformulas by propositional rules, without abstracting over \<open>x\<close> at every connective.
+  The bound \<open>z\<close> is an explicit witness for the existential quantifier in @{thm [source] minf} and
+  @{thm [source] pinf}.
+\<close>
+
+lemma minf_pointwise:
+  fixes x z z' t :: int
+  shows
+    "(x < z \<Longrightarrow> P = P') \<Longrightarrow> (x < z' \<Longrightarrow> Q = Q') \<Longrightarrow> x < min z z' \<Longrightarrow> (P \<and> Q) = (P' \<and> Q')"
+    "(x < z \<Longrightarrow> P = P') \<Longrightarrow> (x < z' \<Longrightarrow> Q = Q') \<Longrightarrow> x < min z z' \<Longrightarrow> (P \<or> Q) = (P' \<or> Q')"
+    "x < t \<Longrightarrow> (x = t) = False"
+    "x < t \<Longrightarrow> (x \<noteq> t) = True"
+    "x < t \<Longrightarrow> (x < t) = True"
+    "x < t \<Longrightarrow> (x \<le> t) = True"
+    "x < t \<Longrightarrow> (x > t) = False"
+    "x < t \<Longrightarrow> (x \<ge> t) = False"
+    "x < 0 \<Longrightarrow> P = P"
+  by simp_all
+
+lemma pinf_pointwise:
+  fixes x z z' t :: int
+  shows
+    "(z < x \<Longrightarrow> P = P') \<Longrightarrow> (z' < x \<Longrightarrow> Q = Q') \<Longrightarrow> max z z' < x \<Longrightarrow> (P \<and> Q) = (P' \<and> Q')"
+    "(z < x \<Longrightarrow> P = P') \<Longrightarrow> (z' < x \<Longrightarrow> Q = Q') \<Longrightarrow> max z z' < x \<Longrightarrow> (P \<or> Q) = (P' \<or> Q')"
+    "t < x \<Longrightarrow> (x = t) = False"
+    "t < x \<Longrightarrow> (x \<noteq> t) = True"
+    "t < x \<Longrightarrow> (x < t) = False"
+    "t < x \<Longrightarrow> (x \<le> t) = False"
+    "t < x \<Longrightarrow> (x > t) = True"
+    "t < x \<Longrightarrow> (x \<ge> t) = True"
+    "0 < x \<Longrightarrow> P = P"
+  by simp_all
+
+lemma bset_pointwise:
+  fixes x t D :: int
+  assumes D: "0 < D" and S: "\<forall>j\<in>{1..D}. \<forall>b\<in>S. x \<noteq> b + j"
+  shows
+    "t - 1 \<in> S \<Longrightarrow> x = t \<longrightarrow> x - D = t"
+    "t \<in> S \<Longrightarrow> x \<noteq> t \<longrightarrow> x - D \<noteq> t"
+    "x < t \<longrightarrow> x - D < t"
+    "x \<le> t \<longrightarrow> x - D \<le> t"
+    "t \<in> S \<Longrightarrow> x > t \<longrightarrow> x - D > t"
+    "t - 1 \<in> S \<Longrightarrow> x \<ge> t \<longrightarrow> x - D \<ge> t"
+  using bset(3,4,7,8) [OF D, THEN spec, THEN mp, OF _ S] bset(5,6) [OF D, THEN spec, THEN mp, OF S]
+  by blast+
+
+lemma aset_pointwise:
+  fixes x t D :: int
+  assumes D: "0 < D" and S: "\<forall>j\<in>{1..D}. \<forall>b\<in>S. x \<noteq> b - j"
+  shows
+    "t + 1 \<in> S \<Longrightarrow> x = t \<longrightarrow> x + D = t"
+    "t \<in> S \<Longrightarrow> x \<noteq> t \<longrightarrow> x + D \<noteq> t"
+    "t \<in> S \<Longrightarrow> x < t \<longrightarrow> x + D < t"
+    "t + 1 \<in> S \<Longrightarrow> x \<le> t \<longrightarrow> x + D \<le> t"
+    "x > t \<longrightarrow> x + D > t"
+    "x \<ge> t \<longrightarrow> x + D \<ge> t"
+  using aset(3-6) [OF D, THEN spec, THEN mp, OF _ S] aset(7,8) [OF D, THEN spec, THEN mp, OF S]
+  by blast+
+
+lemma period_pointwise:
+  fixes d t x D :: int
+  assumes "d dvd D"
+  shows "d dvd x + t \<equiv> d dvd (x - D) + t" and "d dvd x + t \<equiv> d dvd (x + D) + t"
+  using inf_period(3) [OF assms, THEN spec, THEN spec, of x t 1]
+    inf_period(3) [OF assms, THEN spec, THEN spec, of x t "- 1"]
+  by simp_all
+
+lemma periodic_step:
+  fixes D :: int
+  assumes step: "\<And>x. P (x - D) = P x"
+  shows "\<forall>x k. P x = P (x - k * D)"
+proof (intro allI)
+  fix x k
+  show "P x = P (x - k * D)"
+  proof (induct k rule: int_induct [where k = 0])
+    case base
+    show ?case by simp
+  next
+    case (step1 i)
+    with step [of "x - i * D"] show ?case by (simp add: algebra_simps)
+  next
+    case (step2 i)
+    with step [of "x - (i - 1) * D"] show ?case by (simp add: algebra_simps)
+  qed
+qed
+
+lemma cpmi_pointwise:
+  fixes D z :: int
+  assumes D: "0 < D" and inf: "\<And>x. x < z \<Longrightarrow> P x = P' x"
+    and set: "\<And>x. \<forall>j\<in>{1..D}. \<forall>b\<in>S. x \<noteq> b + j \<Longrightarrow> P x \<longrightarrow> P (x - D)"
+    and period: "\<And>x. P' x \<equiv> P' (x - D)"
+  shows "\<exists>x. P x \<equiv> (\<exists>j\<in>{1..D}. P' j) \<or> (\<exists>j\<in>{1..D}. \<exists>b\<in>S. P (b + j))"
+proof (rule eq_reflection, rule cpmi [OF D])
+  show "\<exists>z. \<forall>x<z. P x = P' x" using inf by blast
+  show "\<forall>x. (\<forall>j\<in>{1..D}. \<forall>b\<in>S. x \<noteq> b + j) \<longrightarrow> P x \<longrightarrow> P (x - D)" using set by blast
+  show "\<forall>x k. P' x = P' (x - k * D)" by (rule periodic_step) (simp add: period [symmetric])
+qed
+
+lemma cppi_pointwise:
+  fixes D z :: int
+  assumes D: "0 < D" and inf: "\<And>x. z < x \<Longrightarrow> P x = P' x"
+    and set: "\<And>x. \<forall>j\<in>{1..D}. \<forall>b\<in>S. x \<noteq> b - j \<Longrightarrow> P x \<longrightarrow> P (x + D)"
+    and period: "\<And>x. P' x \<equiv> P' (x + D)"
+  shows "\<exists>x. P x \<equiv> (\<exists>j\<in>{1..D}. P' j) \<or> (\<exists>j\<in>{1..D}. \<exists>b\<in>S. P (b - j))"
+proof (rule eq_reflection, rule cppi [OF D])
+  show "\<exists>z. \<forall>x>z. P x = P' x" using inf by blast
+  show "\<forall>x. (\<forall>j\<in>{1..D}. \<forall>b\<in>S. x \<noteq> b - j) \<longrightarrow> P x \<longrightarrow> P (x + D)" using set by blast
+  have "P' (x - D) = P' x" for x using period [of "x - D"] by simp
+  then show "\<forall>x k. P' x = P' (x - k * D)" by (intro periodic_step) simp
+qed
+
 lemma simp_from_to: "{i..j::int} = (if j < i then {} else insert i {i+1..j})"
 apply(simp add:atLeastAtMost_def atLeast_def atMost_def)
 apply(fastforce)

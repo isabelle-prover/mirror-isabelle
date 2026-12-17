@@ -19,6 +19,8 @@ end;
 structure Cooper: COOPER =
 struct
 
+exception COOPER of string;
+
 type entry = simpset * term list;
 
 val allowed_consts =
@@ -87,26 +89,6 @@ val bT = HOLogic.boolT;
 val dest_number = HOLogic.dest_number #> snd;
 val perhaps_number = try dest_number;
 val is_number = can dest_number;
-
-val [miconj, midisj, mieq, mineq, milt, mile, migt, mige, midvd, mindvd, miP] =
-    map (Thm.instantiate' [SOME \<^ctyp>\<open>int\<close>] []) @{thms "minf"};
-
-val [infDconj, infDdisj, infDdvd,infDndvd,infDP] =
-    map (Thm.instantiate' [SOME \<^ctyp>\<open>int\<close>] []) @{thms "inf_period"};
-
-val [piconj, pidisj, pieq,pineq,pilt,pile,pigt,pige,pidvd,pindvd,piP] =
-    map (Thm.instantiate' [SOME \<^ctyp>\<open>int\<close>] []) @{thms "pinf"};
-
-val [miP, piP] = map (Thm.instantiate' [SOME \<^ctyp>\<open>bool\<close>] []) [miP, piP];
-
-val infDP = Thm.instantiate' (map SOME [\<^ctyp>\<open>int\<close>, \<^ctyp>\<open>bool\<close>]) [] infDP;
-
-val [[asetconj, asetdisj, aseteq, asetneq, asetlt, asetle,
-      asetgt, asetge, asetdvd, asetndvd,asetP],
-     [bsetconj, bsetdisj, bseteq, bsetneq, bsetlt, bsetle,
-      bsetgt, bsetge, bsetdvd, bsetndvd,bsetP]]  = [@{thms "aset"}, @{thms "bset"}];
-
-val [cpmi, cppi] = [@{thm "cpmi"}, @{thm "cppi"}];
 
 val unity_coeff_ex = Thm.instantiate' [SOME \<^ctyp>\<open>int\<close>] [] @{thm "unity_coeff_ex"};
 
@@ -392,37 +374,7 @@ fun whatis x ct =
 | _ => Nox)
   handle CTERM _ => Nox;
 
-fun get_pmi_term t =
-  let val (x,eq) =
-     (Thm.dest_abs_global o Thm.dest_arg o snd o Thm.dest_abs_global o Thm.dest_arg)
-        (Thm.dest_arg t)
-in (Thm.lambda x o Thm.dest_arg o Thm.dest_arg) eq end;
-
-val get_pmi = get_pmi_term o Thm.cprop_of;
-
-val p_v' = (("P'", 0), \<^typ>\<open>int \<Rightarrow> bool\<close>);
-val q_v' = (("Q'", 0), \<^typ>\<open>int \<Rightarrow> bool\<close>);
-val p_v = (("P", 0), \<^typ>\<open>int \<Rightarrow> bool\<close>);
-val q_v = (("Q", 0), \<^typ>\<open>int \<Rightarrow> bool\<close>);
-
-fun myfwd (th1, th2, th3) p q
-      [(th_1,th_2,th_3), (th_1',th_2',th_3')] =
-  let
-   val (mp', mq') = (get_pmi th_1, get_pmi th_1')
-   val mi_th =
-    FWD (Drule.instantiate_normalize
-          (TVars.empty, Vars.make [(p_v,p),(q_v,q), (p_v',mp'),(q_v',mq')]) th1) [th_1, th_1']
-   val infD_th =
-    FWD (Drule.instantiate_normalize (TVars.empty, Vars.make [(p_v,mp'), (q_v, mq')]) th3) [th_3,th_3']
-   val set_th =
-    FWD (Drule.instantiate_normalize (TVars.empty, Vars.make [(p_v,p), (q_v,q)]) th2) [th_2, th_2']
-  in (mi_th, set_th, infD_th)
-  end;
-
 val inst' = fn cts => Thm.instantiate' [] (map SOME cts);
-val infDTrue = Thm.instantiate' [] [SOME true_tm] infDP;
-val infDFalse = Thm.instantiate' [] [SOME false_tm] infDP;
-
 val cadd =  \<^cterm>\<open>(+) :: int => _\<close>
 val cmulC =  \<^cterm>\<open>(*) :: int => _\<close>
 val cminus =  \<^cterm>\<open>(-) :: int => _\<close>
@@ -436,44 +388,172 @@ fun numeral2 f m n = HOLogic.mk_number iT (f (dest_number m) (dest_number n));
 val [minus1,plus1] =
     map (fn c => fn t => Thm.apply (Thm.apply c t) cone) [cminus,cadd];
 
-fun decomp_pinf x dvd inS [aseteq, asetneq, asetlt, asetle,
-                           asetgt, asetge,asetdvd,asetndvd,asetP,
-                           infDdvd, infDndvd, asetconj,
-                           asetdisj, infDconj, infDdisj] cp =
- case (whatis x cp) of
-  And (p,q) => ([p,q], myfwd (piconj, asetconj, infDconj) (Thm.lambda x p) (Thm.lambda x q))
-| Or (p,q) => ([p,q], myfwd (pidisj, asetdisj, infDdisj) (Thm.lambda x p) (Thm.lambda x q))
-| Eq t => ([], K (inst' [t] pieq, FWD (inst' [t] aseteq) [inS (plus1 t)], infDFalse))
-| NEq t => ([], K (inst' [t] pineq, FWD (inst' [t] asetneq) [inS t], infDTrue))
-| Lt t => ([], K (inst' [t] pilt, FWD (inst' [t] asetlt) [inS t], infDFalse))
-| Le t => ([], K (inst' [t] pile, FWD (inst' [t] asetle) [inS (plus1 t)], infDFalse))
-| Gt t => ([], K (inst' [t] pigt, (inst' [t] asetgt), infDTrue))
-| Ge t => ([], K (inst' [t] pige, (inst' [t] asetge), infDTrue))
-| Dvd (d,s) =>
-   ([],let val dd = dvd d
-       in K (inst' [d,s] pidvd, FWD (inst' [d,s] asetdvd) [dd],FWD (inst' [d,s] infDdvd) [dd]) end)
-| NDvd(d,s) => ([],let val dd = dvd d
-        in K (inst' [d,s] pindvd, FWD (inst' [d,s] asetndvd) [dd], FWD (inst' [d,s] infDndvd) [dd]) end)
-| _ => ([], K (inst' [cp] piP, inst' [cp] asetP, inst' [cp] infDP));
+(* Proofs for Cooper's theorem, for a fixed x: The proofs for a formula p are combined from those
+   for its subformulas by propositional rules. Abstracting over x only once, at the end, avoids
+   traversing the subformulas at every connective, which would take quadratic time.
 
-fun decomp_minf x dvd inS [bseteq,bsetneq,bsetlt, bsetle, bsetgt,
-                           bsetge,bsetdvd,bsetndvd,bsetP,
-                           infDdvd, infDndvd, bsetconj,
-                           bsetdisj, infDconj, infDdisj] cp =
- case (whatis x cp) of
-  And (p,q) => ([p,q], myfwd (miconj, bsetconj, infDconj) (Thm.lambda x p) (Thm.lambda x q))
-| Or (p,q) => ([p,q], myfwd (midisj, bsetdisj, infDdisj) (Thm.lambda x p) (Thm.lambda x q))
-| Eq t => ([], K (inst' [t] mieq, FWD (inst' [t] bseteq) [inS (minus1 t)], infDFalse))
-| NEq t => ([], K (inst' [t] mineq, FWD (inst' [t] bsetneq) [inS t], infDTrue))
-| Lt t => ([], K (inst' [t] milt, (inst' [t] bsetlt), infDTrue))
-| Le t => ([], K (inst' [t] mile, (inst' [t] bsetle), infDTrue))
-| Gt t => ([], K (inst' [t] migt, FWD (inst' [t] bsetgt) [inS t], infDFalse))
-| Ge t => ([], K (inst' [t] mige,FWD (inst' [t] bsetge) [inS (minus1 t)], infDFalse))
-| Dvd (d,s) => ([],let val dd = dvd d
-        in K (inst' [d,s] midvd, FWD (inst' [d,s] bsetdvd) [dd] , FWD (inst' [d,s] infDdvd) [dd]) end)
-| NDvd (d,s) => ([],let val dd = dvd d
-        in K (inst' [d,s] mindvd, FWD (inst' [d,s] bsetndvd) [dd], FWD (inst' [d,s] infDndvd) [dd]) end)
-| _ => ([], K (inst' [cp] miP, inst' [cp] bsetP, inst' [cp] infDP))
+   With s = x - D for the -infinity version and s = x + D for the +infinity version:
+     inf: x < z ==> p = p'  (or z < x ==> p = p')
+     set: p --> p[s/x]  (under the hypothesis that x is not covered by the A or B set)
+     period: p' == p'[s/x] *)
+
+type pointwise = {z: cterm, inf: thm, set: thm, period: thm};
+
+local
+
+val x_var = (("x", 0), iT);
+val D_var = (("D", 0), iT);
+val S_var = (("S", 0), \<^typ>\<open>int set\<close>);
+val z_var = (("z", 0), iT);
+val z'_var = (("z'", 0), iT);
+val t_var = (("t", 0), iT);
+val d_var = (("d", 0), iT);
+val P_var = (("P", 0), bT);
+val P'_var = (("P'", 0), bT);
+val Q_var = (("Q", 0), bT);
+val Q'_var = (("Q'", 0), bT);
+
+fun inst insts = Thm.instantiate (TVars.empty, Vars.make insts);
+fun inst_t t = Thm.instantiate (TVars.empty, Vars.make1 (t_var, t));
+
+val conj_tm = \<^cterm>\<open>HOL.conj\<close>;
+val disj_tm = \<^cterm>\<open>HOL.disj\<close>;
+val not_tm = \<^cterm>\<open>Not\<close>;
+val min_tm = \<^cterm>\<open>min :: int \<Rightarrow> _\<close>;
+val max_tm = \<^cterm>\<open>max :: int \<Rightarrow> _\<close>;
+val zero_tm = \<^cterm>\<open>0 :: int\<close>;
+val refl_True = Thm.reflexive true_tm;
+val refl_False = Thm.reflexive false_tm;
+
+val set_conj = @{lemma "(P \<longrightarrow> P') \<Longrightarrow> (Q \<longrightarrow> Q') \<Longrightarrow> P \<and> Q \<longrightarrow> P' \<and> Q'" by blast};
+val set_disj = @{lemma "(P \<longrightarrow> P') \<Longrightarrow> (Q \<longrightarrow> Q') \<Longrightarrow> P \<or> Q \<longrightarrow> P' \<or> Q'" by blast};
+val set_period = @{lemma "(P \<equiv> P') \<Longrightarrow> P \<longrightarrow> P'" by simp};
+
+fun junct bound_tm junct_tm inf_rule set_rule (p, pw: pointwise) (q, pw': pointwise) : pointwise =
+  let
+    val rhs = Thm.dest_arg o Thm.dest_arg;
+    val rhs_inf = rhs o #2 o Thm.dest_implies o Thm.cprop_of;
+    val rhs_set = rhs o Thm.cprop_of;
+  in
+   {z = Thm.mk_binop bound_tm (#z pw) (#z pw'),
+    inf =
+      FWD (inst [(z_var, #z pw), (z'_var, #z pw'), (P_var, p), (Q_var, q),
+          (P'_var, rhs_inf (#inf pw)), (Q'_var, rhs_inf (#inf pw'))] inf_rule)
+        [#inf pw, #inf pw'],
+    set =
+      FWD (inst [(P_var, p), (Q_var, q), (P'_var, rhs_set (#set pw)), (Q'_var, rhs_set (#set pw'))]
+          set_rule)
+        [#set pw, #set pw'],
+    period = Drule.binop_cong_rule junct_tm (#period pw) (#period pw')}
+  end;
+
+(* atoms that are the same at infinity *)
+fun periodic inf_rule ct th : pointwise =
+ {z = zero_tm,
+  inf = inst [(P_var, ct)] inf_rule,
+  set = Thm.implies_elim (inst [(P_var, ct), (P'_var, Thm.rhs_of th)] set_period) th,
+  period = th};
+
+fun pointwise bound_tm atom inf_conj inf_disj inf_P period_dvd x dvd ct =
+  let
+    fun dvd_period (d, t) = Thm.implies_elim (inst [(d_var, d), (t_var, t)] period_dvd) (dvd d);
+    fun pw ct =
+      (case whatis x ct of
+        And (p, q) => junct bound_tm conj_tm inf_conj set_conj (p, pw p) (q, pw q)
+      | Or (p, q) => junct bound_tm disj_tm inf_disj set_disj (p, pw p) (q, pw q)
+      | Dvd dt => periodic inf_P ct (dvd_period dt)
+      | NDvd dt => periodic inf_P ct (Drule.arg_cong_rule not_tm (dvd_period dt))
+      | Nox => periodic inf_P ct (Thm.reflexive ct)
+      | fm => atom fm);
+  in pw ct end;
+
+fun atom t inf set period : pointwise = {z = t, inf = inst_t t inf, set = set, period = period};
+
+(* ct is EX x. p, where p is given by its abstraction P; hyp is the hypothesis for the set *)
+fun cooper_thm rule hyp (x, p) D S dp ({z, inf, set, period}: pointwise) =
+  let
+    val p' = Thm.dest_arg (Thm.dest_arg (#2 (Thm.dest_implies (Thm.cprop_of inf))));
+    fun int_pred_var a = ((a, 0), \<^typ>\<open>int \<Rightarrow> bool\<close>);
+  in
+    FWD
+      (Thm.instantiate_beta (TVars.empty,
+        Vars.make [(int_pred_var "P", Thm.lambda x p), (int_pred_var "P'", Thm.lambda x p'),
+          (D_var, D), (S_var, S), (z_var, z)]) rule)
+      [dp, Thm.forall_intr x inf, Thm.forall_intr x (Thm.implies_intr hyp set),
+        Thm.forall_intr x period]
+  end;
+
+in
+
+fun cooper_minf (x, p) D S dp dvd inS =
+  let
+    val inst_x = inst [(x_var, x), (D_var, D)];
+    val hyp =
+      \<^instantiate>\<open>x and D and S in cprop \<open>\<forall>j\<in>{1..D}. \<forall>b\<in>S. x \<noteq> b + j\<close> for x D :: int\<close>;
+    fun set_rule th = FWD (inst [(x_var, x), (D_var, D), (S_var, S)] th) [dp, Thm.assume hyp];
+    val inf_conj = inst_x @{thm minf_pointwise(1)};
+    val inf_disj = inst_x @{thm minf_pointwise(2)};
+    val inf_eq = inst_x @{thm minf_pointwise(3)};
+    val inf_neq = inst_x @{thm minf_pointwise(4)};
+    val inf_lt = inst_x @{thm minf_pointwise(5)};
+    val inf_le = inst_x @{thm minf_pointwise(6)};
+    val inf_gt = inst_x @{thm minf_pointwise(7)};
+    val inf_ge = inst_x @{thm minf_pointwise(8)};
+    val inf_P = inst_x @{thm minf_pointwise(9)};
+    val set_eq = set_rule @{thm bset_pointwise(1)};
+    val set_neq = set_rule @{thm bset_pointwise(2)};
+    val set_lt = set_rule @{thm bset_pointwise(3)};
+    val set_le = set_rule @{thm bset_pointwise(4)};
+    val set_gt = set_rule @{thm bset_pointwise(5)};
+    val set_ge = set_rule @{thm bset_pointwise(6)};
+    fun mem th t ct = Thm.implies_elim (inst_t t th) (inS ct);
+    fun at (Eq t) = atom t inf_eq (mem set_eq t (minus1 t)) refl_False
+      | at (NEq t) = atom t inf_neq (mem set_neq t t) refl_True
+      | at (Lt t) = atom t inf_lt (inst_t t set_lt) refl_True
+      | at (Le t) = atom t inf_le (inst_t t set_le) refl_True
+      | at (Gt t) = atom t inf_gt (mem set_gt t t) refl_False
+      | at (Ge t) = atom t inf_ge (mem set_ge t (minus1 t)) refl_False
+      | at _ = raise COOPER "cooper_minf: not an atom";
+  in
+    pointwise min_tm at inf_conj inf_disj inf_P (inst_x @{thm period_pointwise(1)}) x dvd p
+    |> cooper_thm @{thm cpmi_pointwise} hyp (x, p) D S dp
+  end;
+
+fun cooper_pinf (x, p) D S dp dvd inS =
+  let
+    val inst_x = inst [(x_var, x), (D_var, D)];
+    val hyp =
+      \<^instantiate>\<open>x and D and S in cprop \<open>\<forall>j\<in>{1..D}. \<forall>b\<in>S. x \<noteq> b - j\<close> for x D :: int\<close>;
+    fun set_rule th = FWD (inst [(x_var, x), (D_var, D), (S_var, S)] th) [dp, Thm.assume hyp];
+    val inf_conj = inst_x @{thm pinf_pointwise(1)};
+    val inf_disj = inst_x @{thm pinf_pointwise(2)};
+    val inf_eq = inst_x @{thm pinf_pointwise(3)};
+    val inf_neq = inst_x @{thm pinf_pointwise(4)};
+    val inf_lt = inst_x @{thm pinf_pointwise(5)};
+    val inf_le = inst_x @{thm pinf_pointwise(6)};
+    val inf_gt = inst_x @{thm pinf_pointwise(7)};
+    val inf_ge = inst_x @{thm pinf_pointwise(8)};
+    val inf_P = inst_x @{thm pinf_pointwise(9)};
+    val set_eq = set_rule @{thm aset_pointwise(1)};
+    val set_neq = set_rule @{thm aset_pointwise(2)};
+    val set_lt = set_rule @{thm aset_pointwise(3)};
+    val set_le = set_rule @{thm aset_pointwise(4)};
+    val set_gt = set_rule @{thm aset_pointwise(5)};
+    val set_ge = set_rule @{thm aset_pointwise(6)};
+    fun mem th t ct = Thm.implies_elim (inst_t t th) (inS ct);
+    fun at (Eq t) = atom t inf_eq (mem set_eq t (plus1 t)) refl_False
+      | at (NEq t) = atom t inf_neq (mem set_neq t t) refl_True
+      | at (Lt t) = atom t inf_lt (mem set_lt t t) refl_False
+      | at (Le t) = atom t inf_le (mem set_le t (plus1 t)) refl_False
+      | at (Gt t) = atom t inf_gt (inst_t t set_gt) refl_True
+      | at (Ge t) = atom t inf_ge (inst_t t set_ge) refl_True
+      | at _ = raise COOPER "cooper_pinf: not an atom";
+  in
+    pointwise max_tm at inf_conj inf_disj inf_P (inst_x @{thm period_pointwise(2)}) x dvd p
+    |> cooper_thm @{thm cppi_pointwise} hyp (x, p) D S dp
+  end;
+
+end;
 
     (* Canonical linear form for terms, formulae etc.. *)
 fun provelin ctxt t = Goal.prove ctxt [] [] t
@@ -513,8 +593,6 @@ fun linear_add vars tm1 tm2 = case (tm1, tm2) of
 
 fun linear_neg tm = linear_cmul ~1 tm;
 fun linear_sub vars tm1 tm2 = linear_add vars tm1 (linear_neg tm2);
-
-exception COOPER of string;
 
 fun lint vars tm =  if is_number tm then tm  else case tm of
   Const (\<^const_name>\<open>Groups.uminus\<close>, _) $ t => linear_neg (lint vars t)
@@ -774,14 +852,6 @@ val emptyIS = \<^cterm>\<open>{}::int set\<close>;
 val insert_tm = \<^cterm>\<open>insert :: int => _\<close>;
 fun mkISet cts = fold_rev (Thm.apply insert_tm #> Thm.apply) cts emptyIS;
 val eqelem_imp_imp = @{thm eqelem_imp_iff} RS iffD1;
-val [A_v,B_v] =
-  map (fn th => Thm.cprop_of th |> funpow 2 Thm.dest_arg
-    |> Thm.dest_abs_global |> snd |> Thm.dest_arg1 |> Thm.dest_arg
-    |> Thm.dest_abs_global |> snd |> Thm.dest_fun |> Thm.dest_arg
-    |> Thm.term_of |> dest_Var) [asetP, bsetP];
-
-val D_v = (("D", 0), \<^typ>\<open>int\<close>);
-
 (* EX x. P x == P t if x = t is a conjunct of P x; NONE if there is no such conjunct *)
 
 local
@@ -878,25 +948,11 @@ let
 
  val al = map (lint vs o Thm.term_of) a0
  val bl = map (lint vs o Thm.term_of) b0
- val (sl,s0,f,abths,cpth) =
+ val (sl, s0, cooper) =
    if length (distinct (op aconv) bl) <= length (distinct (op aconv) al)
-   then
-    (bl,b0,decomp_minf,
-     fn B => (map (fn th =>
-       Thm.implies_elim (Thm.instantiate (TVars.empty, Vars.make2 (B_v,B) (D_v,cd)) th) dp)
-                     [bseteq,bsetneq,bsetlt, bsetle, bsetgt,bsetge])@
-                   (map (Thm.instantiate (TVars.empty, Vars.make2 (B_v,B) (D_v,cd)))
-                        [bsetdvd,bsetndvd,bsetP,infDdvd, infDndvd,bsetconj,
-                         bsetdisj,infDconj, infDdisj]),
-                       cpmi)
-     else (al,a0,decomp_pinf,fn A =>
-          (map (fn th =>
-            Thm.implies_elim (Thm.instantiate (TVars.empty, Vars.make2 (A_v,A) (D_v,cd)) th) dp)
-                   [aseteq,asetneq,asetlt, asetle, asetgt,asetge])@
-                   (map (Thm.instantiate (TVars.empty, Vars.make2 (A_v,A) (D_v,cd)))
-                   [asetdvd,asetndvd, asetP, infDdvd, infDndvd,asetconj,
-                         asetdisj,infDconj, infDdisj]),cppi)
- val cpth =
+   then (bl, b0, cooper_minf)
+   else (al, a0, cooper_pinf)
+in
   let
    val sths = map2 (fn tl => fn t0 =>
                       if tl = Thm.term_of t0
@@ -927,10 +983,8 @@ let
               (writeln ("inS: No theorem for " ^ Syntax.string_of_term ctxt (Thm.term_of ct));
                 raise Option.Option)
         end
-       val (inf, nb, pd) = divide_and_conquer (f x dvd inS (abths S)) p
-   in [dp, inf, nb, pd] MRS cpth
-   end
-in cpth RS eq_reflection end;
+   in cooper (x, p) cd S dp dvd inS end
+end;
 
 fun elim_conv ctxt vs ct =
   (case subst_eq_conv ct of
