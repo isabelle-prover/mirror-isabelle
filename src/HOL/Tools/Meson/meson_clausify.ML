@@ -18,6 +18,8 @@ sig
   val ss_only : thm list -> Proof.context -> Proof.context
   val cnf_axiom : Meson.simp_options -> Proof.context -> clause_options -> int -> thm
     -> (thm * term) option * thm list
+  val cnf_axiom_deferred : Meson.simp_options -> Proof.context -> clause_options -> int -> thm
+    -> thm list * (thm -> thm)
 end;
 
 structure Meson_Clausify : MESON_CLAUSIFY =
@@ -72,27 +74,6 @@ fun eta_expand_All_Ex_arg ((cst as (Const _)) $ Abs (s, T, t')) =
 
 fun beta_eta_in_abs_body (Abs (s, T, t')) = Abs (s, T, beta_eta_in_abs_body t')
   | beta_eta_in_abs_body t = eta_expand_All_Ex_arg (Envir.beta_eta_contract t)
-
-(*Traverse a theorem, accumulating Skolem function definitions.*)
-fun old_skolem_defs th =
-  let
-    fun dec_sko \<^Const_>\<open>Ex _ for \<open>body as Abs (_, T, p)\<close>\<close> rhss =
-        (*Existential: declare a Skolem function, then insert into body and continue*)
-        let
-          val args = Misc_Legacy.term_frees body
-          (* Forms a lambda-abstraction over the formal parameters *)
-          val rhs =
-            fold_rev (absfree o dest_Free) args
-              (HOLogic.choice_const T $ beta_eta_in_abs_body body)
-            |> mk_old_skolem_term_wrapper
-          val comb = list_comb (rhs, args)
-        in dec_sko (subst_bound (comb, p)) (rhs :: rhss) end
-      | dec_sko \<^Const_>\<open>All _ for \<open>t as Abs _\<close>\<close> rhss = dec_sko (#2 (Term.dest_abs_global t)) rhss
-      | dec_sko \<^Const_>\<open>conj for p q\<close> rhss = rhss |> dec_sko p |> dec_sko q
-      | dec_sko \<^Const_>\<open>disj for p q\<close> rhss = rhss |> dec_sko p |> dec_sko q
-      | dec_sko \<^Const_>\<open>Trueprop for p\<close> rhss = dec_sko p rhss
-      | dec_sko _ rhss = rhss
-  in  dec_sko (Thm.prop_of th) []  end;
 
 
 (**** REPLACING ABSTRACTIONS BY COMBINATORS ****)
@@ -219,6 +200,211 @@ fun old_skolem_theorem_of_def ctxt rhs0 =
     |> forall_intr_list frees
     |> Thm.forall_elim_vars 0  (*Introduce Vars, but don't discharge defs.*)
     |> Thm.varifyT_global
+  end
+
+(* the old-style Skolem term of an existential, over the free variables of its body *)
+fun old_skolem_term body =
+  fold_rev (absfree o dest_Free) (Misc_Legacy.term_frees body)
+    (HOLogic.choice_const (domain_type (fastype_of body)) $ beta_eta_in_abs_body body)
+  |> mk_old_skolem_term_wrapper
+
+(**** SKOLEMIZATION OF DEPENDENT EXISTENTIALS ****)
+
+(* An existential depends on an enclosing one if it mentions the variable bound there. Dependent
+   existentials get their Skolem functions from a single choice term, since separate old-style
+   Skolem terms may grow exponentially, e.g., after "to_definitional_cnf_with_quantifiers"
+   below. *)
+
+(* "var" stands for the bound variable in the bodies of enclosing existentials; "root" is the
+   index of the outermost existential on which this one depends, directly or indirectly *)
+type existential =
+  {index : int, var : string * typ, body : term, deps : (string * typ) list, root : int}
+
+(* the existentials of a proposition in order of occurrence *)
+fun existentials_of prop : existential list =
+  let
+    (* "encl": variables and roots of the enclosing existentials, innermost first *)
+    fun add encl \<^Const_>\<open>Ex _ for \<open>body as Abs (x, T, p)\<close>\<close> (names, index, exs) =
+          let
+            val (x', names') = Name.variant x names
+            val body_frees = Term.add_frees body []
+            val deps = filter (member (op =) body_frees) (map fst encl)
+            val root =
+              (case find_first (member (op =) deps o fst) encl of
+                SOME (_, root) => root
+              | NONE => index)
+          in
+            add (((x', T), root) :: encl) (subst_bound (Free (x', T), p))
+              (names', index + 1,
+               {index = index, var = (x', T), body = body, deps = deps, root = root} :: exs)
+          end
+      | add encl \<^Const_>\<open>All _ for \<open>Abs (x, T, p)\<close>\<close> (names, index, exs) =
+          let val (x', names') = Name.variant x names
+          in add encl (subst_bound (Free (x', T), p)) (names', index, exs) end
+      | add encl \<^Const_>\<open>conj for p q\<close> acc = add encl q (add encl p acc)
+      | add encl \<^Const_>\<open>disj for p q\<close> acc = add encl q (add encl p acc)
+      | add encl \<^Const_>\<open>Trueprop for p\<close> acc = add encl p acc
+      | add _ _ acc = acc
+  in rev (#3 (add [] prop (Name.build_context (Term.declare_free_names prop), 0, []))) end
+
+(* "\<exists>f. \<forall>args. (\<exists>x. body x) \<longrightarrow> body (f args)", where x is not among the args *)
+fun skolem_function_exists ctxt names args (x, T) body =
+  let
+    val thy = Proof_Context.theory_of ctxt
+    val fT = map snd args ---> T
+    val B_name = fst (Name.variant "B" names)
+    val B_args = list_comb (Free (B_name, map snd args ---> T --> \<^Type>\<open>bool\<close>), map Free args)
+    val ex = HOLogic.mk_exists (x, T, B_args $ Free (x, T))
+    val goal =
+      HOLogic.mk_exists (x, fT,
+        fold_rev (fn (y, U) => fn t => HOLogic.mk_all (y, U, t)) args
+          (HOLogic.mk_imp (ex, B_args $ list_comb (Free (x, fT), map Free args))))
+    val witness =
+      fold_rev absfree args (HOLogic.choice_const T $ absfree (x, T) (B_args $ Free (x, T)))
+    val exI' =
+      Thm.instantiate' [SOME (Thm.ctyp_of ctxt fT)] [NONE, SOME (Thm.cterm_of ctxt witness)]
+        @{thm exI}
+    (* proved for a predicate variable first, to keep the terms of the proof small *)
+    val lemma =
+      Goal.prove ctxt [B_name] [] (HOLogic.mk_Trueprop goal) (fn {context = ctxt', ...} =>
+        resolve_tac ctxt' [exI'] 1 THEN
+        REPEAT_DETERM_N (length args) (resolve_tac ctxt' @{thms allI} 1) THEN
+        resolve_tac ctxt' @{thms impI} 1 THEN
+        eresolve_tac ctxt' [Global_Theory.get_thm thy "Hilbert_Choice.someI_ex"] 1)
+  in
+    lemma
+    |> Thm.instantiate (TVars.empty,
+        Vars.make1 (((B_name, 0), map snd args ---> T --> \<^Type>\<open>bool\<close>),
+          Thm.cterm_of ctxt (fold_rev absfree args body)))
+    |> Conv.fconv_rule (Thm.beta_conversion true)
+  end
+
+(* component i (from 0) of a right-nested k-tuple *)
+fun tuple_proj k i p =
+  if k = 1 then p
+  else if i = 0 then HOLogic.mk_fst p
+  else tuple_proj (k - 1) (i - 1) (HOLogic.mk_snd p)
+
+(* Skolem theorems for a group of dependent existentials in order of occurrence. The theorems are
+   about the components of a fixed tuple p and depend on the hypothesis "Q p"; the second result
+   replaces p by "SOME p. Q p" in a theorem and discharges the hypothesis. *)
+fun skolem_theorems_of_group ctxt tuple_name (group : existential list) =
+  let
+    val thy = Proof_Context.theory_of ctxt
+    val k = length group
+
+    (* arguments as in old-style Skolem terms: the Frees of the body, in which each dependency
+       counts as its arguments *)
+    val argss =
+      fold (fn {var, body, deps, ...} => fn argss =>
+          let
+            fun dummy_app dep =
+              (Free dep,
+               list_comb (Const ("", dummyT), map Free (the (AList.lookup (op =) argss dep))))
+          in
+            (var, map dest_Free (Misc_Legacy.term_frees (subst_free (map dummy_app deps) body)))
+              :: argss
+          end)
+        group []
+      |> rev
+
+    val names = fold (Term.declare_free_names o #body) group (Variable.names_of ctxt)
+    val (fs, names') =
+      fold_map (fn ((x, T), args) => fn names =>
+          let val (f, names') = Name.variant x names in
+            (Free (f, map snd args ---> T), names')
+          end)
+        argss names
+    val apply_funs =
+      subst_free
+        (map2 (fn f => fn (var, args) => (Free var, list_comb (f, map Free args))) fs argss)
+
+    (* "(\<And>f. H f \<Longrightarrow> ?R) \<Longrightarrow> ?R" for each function, and "H f" for the fixed one *)
+    val elims =
+      map2 (fn {body, ...} => fn (var, args) =>
+          skolem_function_exists ctxt names' args var (apply_funs body) RS @{thm exE})
+        group argss
+    val specs =
+      map2 (fn elim => fn f =>
+          (case hd (Thm.prems_of elim) of
+            Const (\<^const_name>\<open>Pure.all\<close>, _) $ Abs (_, _, \<^Const_>\<open>Pure.imp for H _\<close>) =>
+              subst_bound (f, H)
+          | _ => raise THM ("skolem_theorems_of_group", 0, [elim])))
+        elims fs
+
+    (* "\<exists>p. Q p", where Q is the conjunction of all "H f" for the components of p *)
+    val tuple = HOLogic.mk_tuple fs
+    val tupleT = fastype_of tuple
+    val p = Free (fst (Name.variant tuple_name names'), tupleT)
+    val Q =
+      lambda p
+        (subst_free
+          (map_index (fn (i, f) => (f, mk_old_skolem_term_wrapper (tuple_proj k i p))) fs)
+          (foldr1 HOLogic.mk_conj (map HOLogic.dest_Trueprop specs)))
+    val Q_ct = Thm.cterm_of ctxt Q
+    val ex_tuple_ct = Thm.cterm_of ctxt (HOLogic.exists_const tupleT $ Q)
+    val prod_sel_eqs =
+      map (fn name => Global_Theory.get_thm thy name RS @{thm eq_reflection})
+        ["Product_Type.fst_conv", "Product_Type.snd_conv"]
+    fun discharge ((elim, spec), f) th =
+      Thm.implies_elim
+        (infer_instantiate ctxt
+          [(fst (dest_Var (HOLogic.dest_Trueprop (Thm.concl_of elim))), ex_tuple_ct)] elim)
+        (Thm.forall_intr (Thm.cterm_of ctxt f) (Thm.implies_intr (Thm.cterm_of ctxt spec) th))
+    val ex_tuple =
+      Goal.prove_internal ctxt (map (Thm.cterm_of ctxt) specs)
+        (Thm.apply \<^cterm>\<open>Trueprop\<close> ex_tuple_ct)
+        (fn prems =>
+          resolve_tac ctxt
+            [Thm.instantiate' [SOME (Thm.ctyp_of ctxt tupleT)]
+              [SOME Q_ct, SOME (Thm.cterm_of ctxt tuple)] @{thm exI}] 1 THEN
+          rewrite_goals_tac ctxt (@{thms skolem_def [abs_def]} @ prod_sel_eqs) THEN
+          resolve_tac ctxt [foldr1 (fn (th1, th2) => @{thm conjI} OF [th1, th2]) prems] 1)
+      |> fold (fn spec => fn th => Thm.implies_elim th (Thm.assume (Thm.cterm_of ctxt spec))) specs
+      |> fold_rev discharge (elims ~~ specs ~~ fs)
+
+    val chosen =
+      Thm.implies_elim
+        (Thm.instantiate' [SOME (Thm.ctyp_of ctxt tupleT)] [SOME Q_ct]
+          (Global_Theory.get_thm thy "Hilbert_Choice.someI_ex")
+         |> Conv.fconv_rule (Thm.beta_conversion true))
+        ex_tuple
+
+    val p_ct = Thm.cterm_of ctxt p
+    val hyp_ct = Thm.cterm_of ctxt (HOLogic.mk_Trueprop (betapply (Q, p)))
+    val choice_ct = Thm.cterm_of ctxt (HOLogic.choice_const tupleT $ Q)
+    fun conjuncts 1 th = [th]
+      | conjuncts n th = (th RS @{thm conjunct1}) :: conjuncts (n - 1) (th RS @{thm conjunct2})
+    fun finish th =
+      if member (op aconv) (Thm.hyps_of th) (Thm.term_of hyp_ct) then
+        Thm.implies_elim
+          (Thm.forall_elim choice_ct (Thm.forall_intr p_ct (Thm.implies_intr hyp_ct th))) chosen
+      else th
+  in
+    (map2 (fn th => fn (_, args) =>
+        funpow (length args) (fn th => th RS @{thm spec}) th RS @{thm mp})
+      (conjuncts k (Thm.assume hyp_ct)) argss,
+     finish)
+  end
+
+(* Skolem theorems for all existentials of a theorem, later existentials first *)
+fun skolem_theorems ctxt ax_no th =
+  let
+    val exs = existentials_of (Thm.prop_of th)
+    fun theorems_of_root root =
+      (case filter (fn {root = root', ...} => root' = root) exs of
+        [{index, body, ...}] =>
+          ([(index, old_skolem_theorem_of_def ctxt (old_skolem_term body))], I)
+      | group =>
+          let
+            val (ths, finish) =
+              skolem_theorems_of_group ctxt
+                ("sko_" ^ string_of_int ax_no ^ "_" ^ string_of_int root) group
+          in (map #index group ~~ ths, finish) end)
+    val results = map theorems_of_root (distinct (op =) (map #root exs))
+  in
+    (map snd (sort (int_ord o apply2 fst o swap) (maps fst results)),
+     fn th => fold (fn (_, finish) => finish) results th)
   end
 
 fun to_definitional_cnf_with_quantifiers ctxt th =
@@ -366,33 +552,59 @@ fun nnf_axiom simp_options choice_ths new_skolem ax_no th ctxt =
                     ? to_definitional_cnf_with_quantifiers ctxt, ctxt))
   end
 
-(* Convert a theorem to CNF, with additional premises due to skolemization. *)
-fun cnf_axiom simp_options ctxt0 {new_skolem, combs, refl} ax_no th =
+(* Convert a theorem to CNF, with additional premises due to skolemization. With "defer", the
+   clauses of a theorem without type variables keep the placeholders of Skolem functions together
+   with their hypotheses; the second result replaces them in a theorem derived from the clauses. *)
+fun gen_cnf_axiom defer simp_options ctxt0 {new_skolem, combs, refl} ax_no th =
   let
     val choice_ths = Meson.choice_theorems (Proof_Context.theory_of ctxt0)
     val (opt, (nnf_th, ctxt1)) =
       nnf_axiom simp_options choice_ths new_skolem ax_no th ctxt0
     fun clausify th =
-      Meson.make_cnf
-       (if new_skolem orelse null choice_ths then []
-        else map (old_skolem_theorem_of_def ctxt1) (old_skolem_defs th))
-       th ctxt1
-    val (cnf_ths, ctxt2) = clausify nnf_th
+      if new_skolem orelse null choice_ths then
+        (Meson.make_cnf [] th ctxt1, I)
+      else
+        let
+          val (skolem_ths, finish) = skolem_theorems ctxt1 ax_no th
+          val hyps = maps Thm.hyps_of skolem_ths
+          val defer' =
+            defer andalso not (null hyps) andalso null (Term.add_tfrees (Thm.prop_of th) [])
+          val (cnf_ths, ctxt2) =
+            ctxt1
+            (* fixed placeholders do not prevent the generalization of types later *)
+            |> not defer' ? Variable.add_fixes_direct (fold Term.add_free_names hyps [])
+            |> fold Variable.declare_term hyps
+            |> Meson.make_cnf skolem_ths th
+        in
+          if defer' then
+            ((cnf_ths, ctxt2), finish)
+          else
+            ((map finish cnf_ths, ctxt2), I)
+        end
+    val ((cnf_ths, ctxt2), finish) = clausify nnf_th
     fun intr_imp ct th =
       \<^instantiate>\<open>i = \<open>Thm.cterm_of ctxt2 (HOLogic.mk_nat ax_no)\<close> in
         lemma (schematic) \<open>skolem (COMBK P i) \<Longrightarrow> P\<close> for i :: nat
           by (rule iffD2 [OF skolem_COMBK_iff])\<close>
       RS Thm.implies_intr ct th
   in
-    (opt |> Option.map (I #>> singleton (Variable.export ctxt2 ctxt0)
+    ((opt |> Option.map (I #>> singleton (Variable.export ctxt2 ctxt0)
                         ##> (Thm.term_of #> HOLogic.dest_Trueprop
                              #> singleton (Variable.export_terms ctxt2 ctxt0))),
-     cnf_ths |> map (combs ? introduce_combinators_in_theorem ctxt2
-                     #> (case opt of SOME (_, ct) => intr_imp ct | NONE => I))
-             |> Variable.export ctxt2 ctxt0
-             |> Meson.finish_cnf refl
-             |> map (Thm.close_derivation \<^here>))
+      cnf_ths |> map (combs ? introduce_combinators_in_theorem ctxt2
+                      #> (case opt of SOME (_, ct) => intr_imp ct | NONE => I))
+              |> Variable.export ctxt2 ctxt0
+              |> Meson.finish_cnf refl
+              |> map (Thm.close_derivation \<^here>)),
+     finish)
   end
+
+fun cnf_axiom simp_options ctxt0 options ax_no th =
+  fst (gen_cnf_axiom false simp_options ctxt0 options ax_no th)
   handle THM _ => (NONE, [])
+
+fun cnf_axiom_deferred simp_options ctxt0 options ax_no th =
+  apfst snd (gen_cnf_axiom true simp_options ctxt0 options ax_no th)
+  handle THM _ => ([], I)
 
 end;
