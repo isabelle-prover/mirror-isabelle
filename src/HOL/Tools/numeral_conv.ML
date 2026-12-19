@@ -2,8 +2,8 @@
     Author:     Stefan Berghofer, TU Muenchen
     Author:     Martin Desharnais-Schäfer, LMU München
 
-Proof-producing evaluation of comparisons, successors and sums of numerals in normal form (0, 1,
-numeral n, - 1, - numeral n), by direct instantiation of lemmas (without the simplifier).
+Proof-producing evaluation of comparisons, successors, sums and products of numerals in normal form
+(0, 1, numeral n, - 1, - numeral n), by direct instantiation of lemmas (without the simplifier).
 *)
 
 signature NUMERAL_CONV =
@@ -12,6 +12,7 @@ sig
   val less_num_conv: cterm -> cterm -> thm
   val inc_conv: cterm -> thm
   val add_num_conv: cterm -> cterm -> thm
+  val mult_num_conv: cterm -> cterm -> thm
 
   (* Partially apply the following functions to the ctyp once and reuse the result: They perform
      some precomputation. *)
@@ -22,6 +23,8 @@ sig
   val plus1_conv: ctyp -> cterm -> thm
   val plus_conv: ctyp -> cterm -> cterm -> thm
   val plus_neg_conv: ctyp -> cterm -> cterm -> thm
+  val times_conv: ctyp -> cterm -> cterm -> thm
+  val times_neg_conv: ctyp -> cterm -> cterm -> thm
 end;
 
 structure Numeral_Conv: NUMERAL_CONV =
@@ -217,6 +220,67 @@ fun add_num_conv m n =
           th2
       end
   | _ => raise CTERM ("add_num_conv", [m, n]));
+
+
+(* multiplication of binary numbers: m * n == r; the recursion follows the bits of both numbers,
+   with one addition for each pair of 1 bits, and thus takes time quadratic in the number of bits *)
+
+fun mult_num_conv m n =
+  (case (Thm.term_of m, Thm.term_of n) of
+    (\<^Const_>\<open>Num.One\<close>, _) =>
+      \<^instantiate>\<open>n in lemma \<open>Num.One * n \<equiv> n\<close> by simp\<close>
+  | (_, \<^Const_>\<open>Num.One\<close>) =>
+      \<^instantiate>\<open>m in lemma \<open>m * Num.One \<equiv> m\<close> by simp\<close>
+  | (\<^Const_>\<open>Num.Bit0 for _\<close>, \<^Const_>\<open>Num.Bit0 for _\<close>) =>
+      let
+        val m = Thm.dest_arg m and n = Thm.dest_arg n;
+        val th = mult_num_conv m n;
+        val r = Thm.rhs_of th;
+      in
+        Thm.implies_elim
+          \<^instantiate>\<open>m and n and r in
+            lemma \<open>m * n \<equiv> r \<Longrightarrow> Num.Bit0 m * Num.Bit0 n \<equiv> Num.Bit0 (Num.Bit0 r)\<close> by simp\<close>
+          th
+      end
+  | (\<^Const_>\<open>Num.Bit0 for _\<close>, \<^Const_>\<open>Num.Bit1 for _\<close>) =>
+      let
+        val th = mult_num_conv (Thm.dest_arg m) n;
+        val m = Thm.dest_arg m and n = Thm.dest_arg n;
+        val r = Thm.rhs_of th;
+      in
+        Thm.implies_elim
+          \<^instantiate>\<open>m and n and r in
+            lemma \<open>m * Num.Bit1 n \<equiv> r \<Longrightarrow> Num.Bit0 m * Num.Bit1 n \<equiv> Num.Bit0 r\<close> by simp\<close>
+          th
+      end
+  | (\<^Const_>\<open>Num.Bit1 for _\<close>, \<^Const_>\<open>Num.Bit0 for _\<close>) =>
+      let
+        val th = mult_num_conv m (Thm.dest_arg n);
+        val m = Thm.dest_arg m and n = Thm.dest_arg n;
+        val r = Thm.rhs_of th;
+      in
+        Thm.implies_elim
+          \<^instantiate>\<open>m and n and r in
+            lemma \<open>Num.Bit1 m * n \<equiv> r \<Longrightarrow> Num.Bit1 m * Num.Bit0 n \<equiv> Num.Bit0 r\<close> by simp\<close>
+          th
+      end
+  | (\<^Const_>\<open>Num.Bit1 for _\<close>, \<^Const_>\<open>Num.Bit1 for _\<close>) =>
+      let
+        val m = Thm.dest_arg m and n = Thm.dest_arg n;
+        val th1 = mult_num_conv m n;
+        val p = Thm.rhs_of th1;
+        val th2 = add_num_conv m n;
+        val s = Thm.rhs_of th2;
+        val th3 = add_num_conv s (Thm.apply \<^cterm>\<open>Num.Bit0\<close> p);
+        val r = Thm.rhs_of th3;
+      in
+        Thm.implies_elim (Thm.implies_elim (Thm.implies_elim
+          \<^instantiate>\<open>m and n and p and s and r in
+            lemma \<open>m * n \<equiv> p \<Longrightarrow> m + n \<equiv> s \<Longrightarrow> s + Num.Bit0 p \<equiv> r \<Longrightarrow>
+              Num.Bit1 m * Num.Bit1 n \<equiv> Num.Bit1 r\<close> by simp\<close>
+          th1) th2) th3
+      end
+  | _ => raise CTERM ("mult_num_conv", [m, n]));
 
 
 (* numerals of a given type: lemmas are instantiated to the type once, then their schematic
@@ -712,6 +776,81 @@ fun plus_neg_conv a =
   end;
 
 
+(* product of 0, 1 and numeral n *)
+
+fun times_conv a =
+  let
+    val x_var = (("x", 0), Thm.typ_of a);
+    fun inst_x x = Thm.instantiate (TVars.empty, Vars.make1 (x_var, x));
+    val zero_times =
+      \<^instantiate>\<open>'a = a in
+        lemma (schematic) \<open>0 * x \<equiv> (0::'a::semiring_1)\<close> by simp\<close>;
+    val times_zero =
+      \<^instantiate>\<open>'a = a in
+        lemma (schematic) \<open>x * 0 \<equiv> (0::'a::semiring_1)\<close> by simp\<close>;
+    val one_times =
+      \<^instantiate>\<open>'a = a in
+        lemma (schematic) \<open>1 * x \<equiv> (x::'a::semiring_1)\<close> by simp\<close>;
+    val times_one =
+      \<^instantiate>\<open>'a = a in
+        lemma (schematic) \<open>x * 1 \<equiv> (x::'a::semiring_1)\<close> by simp\<close>;
+    val numeral_times_numeral =
+      \<^instantiate>\<open>'a = a in
+        lemma (schematic) \<open>m * n \<equiv> r \<Longrightarrow> numeral m * numeral n \<equiv> (numeral r::'a::semiring_1)\<close>
+          by (simp only: numeral_mult [symmetric])\<close>;
+  in
+    fn m => fn n =>
+      (case (Thm.term_of m, Thm.term_of n) of
+        (\<^Const_>\<open>zero_class.zero _\<close>, _) => inst_x n zero_times
+      | (_, \<^Const_>\<open>zero_class.zero _\<close>) => inst_x m times_zero
+      | (\<^Const_>\<open>one_class.one _\<close>, _) => inst_x n one_times
+      | (_, \<^Const_>\<open>one_class.one _\<close>) => inst_x m times_one
+      | (\<^Const_>\<open>numeral _ for _\<close>, \<^Const_>\<open>numeral _ for _\<close>) =>
+          let
+            val m = Thm.dest_arg m and n = Thm.dest_arg n;
+            val th = mult_num_conv m n;
+          in Thm.implies_elim (inst_mnr m n (Thm.rhs_of th) numeral_times_numeral) th end
+      | _ => raise CTERM ("times_conv", [m, n]))
+  end;
+
+(* product of 0, 1, numeral n, - 1 and - numeral n: the signs are moved out of the product of the
+   nonnegative numerals *)
+
+fun times_neg_conv a =
+  let
+    val times = times_conv a;
+    val T = Thm.typ_of a;
+    val x_var = (("x", 0), T);
+    val y_var = (("y", 0), T);
+    val z_var = (("z", 0), T);
+    fun inst_xyz x y z =
+      Thm.instantiate (TVars.empty, Vars.make3 (x_var, x) (y_var, y) (z_var, z));
+    val minus_times_minus =
+      \<^instantiate>\<open>'a = a in
+        lemma (schematic) \<open>x * y \<equiv> z \<Longrightarrow> - x * - y \<equiv> (z::'a::ring_1)\<close> by simp\<close>;
+    val times_minus =
+      \<^instantiate>\<open>'a = a in
+        lemma (schematic) \<open>x * y \<equiv> z \<Longrightarrow> x * - y \<equiv> (- z::'a::ring_1)\<close> by simp\<close>;
+    val minus_times =
+      \<^instantiate>\<open>'a = a in
+        lemma (schematic) \<open>x * y \<equiv> z \<Longrightarrow> - x * y \<equiv> (- z::'a::ring_1)\<close> by simp\<close>;
+    fun derive rule x y th = Thm.implies_elim (inst_xyz x y (Thm.rhs_of th) rule) th;
+  in
+    fn m => fn n =>
+      (case (Thm.term_of m, Thm.term_of n) of
+        (\<^Const_>\<open>zero_class.zero _\<close>, _) => times m n
+      | (_, \<^Const_>\<open>zero_class.zero _\<close>) => times m n
+      | (\<^Const_>\<open>uminus _ for _\<close>, \<^Const_>\<open>uminus _ for _\<close>) =>
+          let val x = Thm.dest_arg m and y = Thm.dest_arg n
+          in derive minus_times_minus x y (times x y) end
+      | (_, \<^Const_>\<open>uminus _ for _\<close>) =>
+          let val y = Thm.dest_arg n in derive times_minus m y (times m y) end
+      | (\<^Const_>\<open>uminus _ for _\<close>, _) =>
+          let val x = Thm.dest_arg m in derive minus_times x n (times x n) end
+      | _ => times m n)
+  end;
+
+
 (* tests *)
 
 val () =
@@ -721,11 +860,15 @@ val () =
     val p1 = plus1_conv \<^ctyp>\<open>nat\<close>;
     val p = plus_conv \<^ctyp>\<open>nat\<close>;
     val pn = plus_neg_conv \<^ctyp>\<open>'a::ring_1\<close>;
+    val t = times_conv \<^ctyp>\<open>nat\<close>;
+    val tn = times_neg_conv \<^ctyp>\<open>'a::ring_1\<close>;
     fun le_proves m n prop = Thm.prop_of (le m n) aconv prop;
     fun lt_proves m n prop = Thm.prop_of (lt m n) aconv prop;
     fun p1_proves n prop = Thm.prop_of (p1 n) aconv prop;
     fun p_proves m n prop = Thm.prop_of (p m n) aconv prop;
     fun pn_proves m n prop = Thm.prop_of (pn m n) aconv prop;
+    fun t_proves m n prop = Thm.prop_of (t m n) aconv prop;
+    fun tn_proves m n prop = Thm.prop_of (tn m n) aconv prop;
   in
     (* Comparison of numerals that differ only in their lowest bit *)
     (* 6 (110 in binary) and 7 (111 in binary):
@@ -785,7 +928,30 @@ val () =
     \<^assert> (pn_proves \<^cterm>\<open>- 3::'a::ring_1\<close> \<^cterm>\<open>7::'a::ring_1\<close> \<^prop>\<open>- 3 + 7 \<equiv> (4::'a::ring_1)\<close>);
     \<^assert> (pn_proves \<^cterm>\<open>- 7::'a::ring_1\<close> \<^cterm>\<open>3::'a::ring_1\<close> \<^prop>\<open>- 7 + 3 \<equiv> - (4::'a::ring_1)\<close>);
     \<^assert> (pn_proves \<^cterm>\<open>- 1::'a::ring_1\<close> \<^cterm>\<open>1::'a::ring_1\<close> \<^prop>\<open>- 1 + 1 \<equiv> (0::'a::ring_1)\<close>);
-    \<^assert> (pn_proves \<^cterm>\<open>- 2::'a::ring_1\<close> \<^cterm>\<open>0::'a::ring_1\<close> \<^prop>\<open>- 2 + 0 \<equiv> - (2::'a::ring_1)\<close>)
+    \<^assert> (pn_proves \<^cterm>\<open>- 2::'a::ring_1\<close> \<^cterm>\<open>0::'a::ring_1\<close> \<^prop>\<open>- 2 + 0 \<equiv> - (2::'a::ring_1)\<close>);
+
+    (* Products of 0, 1 and numerals, for all combinations of lowest bits *)
+    (* 6 * 6 (110 * 110 in binary) has two 0 bits,
+       6 * 7 and 7 * 6 one 0 bit and one 1 bit, and
+       7 * 7 and 13 * 11 two 1 bits, which need additions *)
+    \<^assert> (t_proves \<^cterm>\<open>0::nat\<close> \<^cterm>\<open>5::nat\<close> \<^prop>\<open>(0::nat) * 5 \<equiv> 0\<close>);
+    \<^assert> (t_proves \<^cterm>\<open>5::nat\<close> \<^cterm>\<open>0::nat\<close> \<^prop>\<open>(5::nat) * 0 \<equiv> 0\<close>);
+    \<^assert> (t_proves \<^cterm>\<open>1::nat\<close> \<^cterm>\<open>7::nat\<close> \<^prop>\<open>(1::nat) * 7 \<equiv> 7\<close>);
+    \<^assert> (t_proves \<^cterm>\<open>7::nat\<close> \<^cterm>\<open>1::nat\<close> \<^prop>\<open>(7::nat) * 1 \<equiv> 7\<close>);
+    \<^assert> (t_proves \<^cterm>\<open>6::nat\<close> \<^cterm>\<open>6::nat\<close> \<^prop>\<open>(6::nat) * 6 \<equiv> 36\<close>);
+    \<^assert> (t_proves \<^cterm>\<open>6::nat\<close> \<^cterm>\<open>7::nat\<close> \<^prop>\<open>(6::nat) * 7 \<equiv> 42\<close>);
+    \<^assert> (t_proves \<^cterm>\<open>7::nat\<close> \<^cterm>\<open>6::nat\<close> \<^prop>\<open>(7::nat) * 6 \<equiv> 42\<close>);
+    \<^assert> (t_proves \<^cterm>\<open>7::nat\<close> \<^cterm>\<open>7::nat\<close> \<^prop>\<open>(7::nat) * 7 \<equiv> 49\<close>);
+    \<^assert> (t_proves \<^cterm>\<open>13::nat\<close> \<^cterm>\<open>11::nat\<close> \<^prop>\<open>(13::nat) * 11 \<equiv> 143\<close>);
+
+    (* Products with negative numerals: all combinations of signs, with - 1 and 0 *)
+    \<^assert> (tn_proves \<^cterm>\<open>- 3::'a::ring_1\<close> \<^cterm>\<open>- 4::'a::ring_1\<close> \<^prop>\<open>- 3 * - 4 \<equiv> (12::'a::ring_1)\<close>);
+    \<^assert> (tn_proves \<^cterm>\<open>3::'a::ring_1\<close> \<^cterm>\<open>- 4::'a::ring_1\<close> \<^prop>\<open>3 * - 4 \<equiv> - (12::'a::ring_1)\<close>);
+    \<^assert> (tn_proves \<^cterm>\<open>- 3::'a::ring_1\<close> \<^cterm>\<open>4::'a::ring_1\<close> \<^prop>\<open>- 3 * 4 \<equiv> - (12::'a::ring_1)\<close>);
+    \<^assert> (tn_proves \<^cterm>\<open>- 1::'a::ring_1\<close> \<^cterm>\<open>- 1::'a::ring_1\<close> \<^prop>\<open>- 1 * - 1 \<equiv> (1::'a::ring_1)\<close>);
+    \<^assert> (tn_proves \<^cterm>\<open>- 1::'a::ring_1\<close> \<^cterm>\<open>5::'a::ring_1\<close> \<^prop>\<open>- 1 * 5 \<equiv> - (5::'a::ring_1)\<close>);
+    \<^assert> (tn_proves \<^cterm>\<open>0::'a::ring_1\<close> \<^cterm>\<open>- 3::'a::ring_1\<close> \<^prop>\<open>0 * - 3 \<equiv> (0::'a::ring_1)\<close>);
+    \<^assert> (tn_proves \<^cterm>\<open>- 3::'a::ring_1\<close> \<^cterm>\<open>0::'a::ring_1\<close> \<^prop>\<open>- 3 * 0 \<equiv> (0::'a::ring_1)\<close>)
   end;
 
 end;

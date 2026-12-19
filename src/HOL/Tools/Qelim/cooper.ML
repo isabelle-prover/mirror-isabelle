@@ -709,6 +709,118 @@ fun negated_atom_conv ct t' =
     | _ => NONE)
   end;
 
+(* common factors of linear atoms in normal form, as computed by lin: if all numerals of an atom
+   share a factor g > 1, they are divided by g, such that the coefficients passed on to the next
+   quantifier stay small *)
+
+local
+
+(* the gcd of g and the numerals of a linear term in normal form; stops as soon as it is 1 *)
+fun lin_gcd 1 _ = 1
+  | lin_gcd g \<^Const_>\<open>plus _ for \<^Const_>\<open>times _ for c _\<close> r\<close> =
+      lin_gcd (Integer.gcd g (dest_number c)) r
+  | lin_gcd g \<^Const_>\<open>times _ for c _\<close> = Integer.gcd g (dest_number c)
+  | lin_gcd g t = Integer.gcd g (dest_number t);
+
+fun lin_div g \<^Const_>\<open>plus _ for \<^Const_>\<open>times _ for c v\<close> r\<close> =
+      addC $ (mulC $ HOLogic.mk_number iT (dest_number c div g) $ v) $ lin_div g r
+  | lin_div g \<^Const_>\<open>times _ for c v\<close> = mulC $ HOLogic.mk_number iT (dest_number c div g) $ v
+  | lin_div g t = HOLogic.mk_number iT (dest_number t div g);
+
+fun has_var \<^Const_>\<open>plus _ for _ _\<close> = true
+  | has_var \<^Const_>\<open>times _ for _ _\<close> = true
+  | has_var _ = false;
+
+val int_times_conv = Numeral_Conv.times_neg_conv \<^ctyp>\<open>int\<close>;
+
+(* g * L' == L for a numeral g and a linear term L' in normal form; the recursion follows the
+   summands of L' *)
+fun mult_lin_conv cg cL' =
+  (case Thm.term_of cL' of
+    \<^Const_>\<open>plus _ for \<^Const_>\<open>times _ for _ _\<close> _\<close> =>
+      let
+        val (ccv, cr) = Thm.dest_binop cL';
+        val (cc, cv) = Thm.dest_binop ccv;
+        val th1 = int_times_conv cg cc;
+        val th2 = mult_lin_conv cg cr;
+        val cc' = Thm.rhs_of th1;
+        val cr' = Thm.rhs_of th2;
+      in
+        Thm.implies_elim (Thm.implies_elim
+          \<^instantiate>\<open>g = cg and c = cc and v = cv and r = cr and c' = cc' and r' = cr' in
+            lemma \<open>g * c \<equiv> c' \<Longrightarrow> g * r \<equiv> r' \<Longrightarrow> g * (c * v + r) \<equiv> c' * v + r'\<close>
+              for g c v r c' r' :: int by (simp only: distrib_left mult.assoc [symmetric])\<close>
+          th1) th2
+      end
+  | \<^Const_>\<open>times _ for _ _\<close> =>
+      let
+        val (cc, cv) = Thm.dest_binop cL';
+        val th = int_times_conv cg cc;
+        val cc' = Thm.rhs_of th;
+      in
+        Thm.implies_elim
+          \<^instantiate>\<open>g = cg and c = cc and v = cv and c' = cc' in
+            lemma \<open>g * c \<equiv> c' \<Longrightarrow> g * (c * v) \<equiv> c' * v\<close> for g c v c' :: int
+              by (simp only: mult.assoc [symmetric])\<close>
+          th
+      end
+  | _ => int_times_conv cg cL');
+
+fun cancel_lemma c ck ca cb =
+  if c = \<^const_name>\<open>Orderings.less\<close> then
+    \<^instantiate>\<open>k = ck and a = ca and b = cb in
+      lemma \<open>numeral k * a < numeral k * b \<equiv> a < b\<close> for a b :: int
+        by (unfold atomize_eq) (rule mult_less_cancel_left_pos, simp)\<close>
+  else if c = \<^const_name>\<open>Orderings.less_eq\<close> then
+    \<^instantiate>\<open>k = ck and a = ca and b = cb in
+      lemma \<open>numeral k * a \<le> numeral k * b \<equiv> a \<le> b\<close> for a b :: int
+        by (unfold atomize_eq) (rule mult_le_cancel_left_pos, simp)\<close>
+  else if c = \<^const_name>\<open>HOL.eq\<close> then
+    \<^instantiate>\<open>k = ck and a = ca and b = cb in
+      lemma \<open>numeral k * a = numeral k * b \<equiv> a = b\<close> for a b :: int
+        by (unfold atomize_eq) simp\<close>
+  else
+    \<^instantiate>\<open>k = ck and a = ca and b = cb in
+      lemma \<open>numeral k * a dvd numeral k * b \<equiv> a dvd b\<close> for a b :: int
+        by (unfold atomize_eq) (rule dvd_times_left_cancel_iff, simp)\<close>;
+
+fun cancel_rel ctxt ct =
+  (case Thm.term_of ct of
+    \<^Const_>\<open>Not for _\<close> =>
+      Option.map (Thm.combination (Thm.reflexive (Thm.dest_fun ct)))
+        (cancel_rel ctxt (Thm.dest_arg ct))
+  | (r as Const (c, _)) $ L1 $ L2 =>
+      if (is_intrel_type (fastype_of r) orelse c = \<^const_name>\<open>Rings.dvd\<close>) andalso
+        (has_var L1 orelse has_var L2)
+      then
+        let val g = lin_gcd (lin_gcd 0 L1) L2 in
+          if g <= 1 then
+            NONE
+          else
+            let
+              val ck = Thm.cterm_of ctxt (HOLogic.mk_numeral g);
+              val cg = Thm.apply \<^cterm>\<open>numeral :: num \<Rightarrow> int\<close> ck;
+              val ca = Thm.cterm_of ctxt (lin_div g L1);
+              val cb = Thm.cterm_of ctxt (lin_div g L2);
+              val th1 = Thm.symmetric (mult_lin_conv cg ca);
+              val th2 = Thm.symmetric (mult_lin_conv cg cb);
+              val th = Thm.combination (Thm.combination (Thm.reflexive (Thm.dest_fun2 ct)) th1) th2;
+            in SOME (Thm.transitive th (cancel_lemma c ck ca cb)) end
+        end
+      else
+        NONE
+  | _ => NONE)
+  handle TERM _ => NONE;
+
+in
+
+fun cancel_factor ctxt th =
+  (case cancel_rel ctxt (Thm.rhs_of th) of
+    SOME th' => Thm.transitive th th'
+  | NONE => th);
+
+end;
+
 fun linearize_conv ctxt vs ct = case Thm.term_of ct of
   Const(\<^const_name>\<open>Rings.dvd\<close>,_)$_$_ =>
   let
@@ -722,6 +834,7 @@ fun linearize_conv ctxt vs ct = case Thm.term_of ct of
        Conv.fconv_rule (Conv.arg_conv (Conv.rewr_conv @{thm dvd_0_left_iff [THEN eq_reflection]}
          then_conv linearize_conv ctxt vs)) th
      else
+     cancel_factor ctxt
      let
        val dth =
          case perhaps_number (Thm.term_of d') of
@@ -746,13 +859,14 @@ fun linearize_conv ctxt vs ct = case Thm.term_of ct of
 | t =>
   if is_intrel t then
     let val t' = lin vs t in
-      if t' aconv t then
-        Thm.reflexive ct
-      else
-        (case negated_atom_conv ct t' of
-          SOME th => th
-        | NONE =>
-            provelin ctxt ((HOLogic.eq_const bT)$t$t' |> HOLogic.mk_Trueprop) RS eq_reflection)
+      cancel_factor ctxt
+        (if t' aconv t then
+          Thm.reflexive ct
+        else
+          (case negated_atom_conv ct t' of
+            SOME th => th
+          | NONE =>
+              provelin ctxt ((HOLogic.eq_const bT)$t$t' |> HOLogic.mk_Trueprop) RS eq_reflection))
     end
   else
     Thm.reflexive ct;
