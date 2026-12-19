@@ -105,6 +105,18 @@ val int_times_conv = Numeral_Conv.times_neg_conv \<^ctyp>\<open>int\<close>;
 val int_eq_conv = Numeral_Conv.eq_neg_conv \<^ctyp>\<open>int\<close>;
 val int_dvd_conv = Numeral_Conv.dvd_neg_conv \<^ctyp>\<open>int\<close>;
 
+(* numerals in the normal form of Numeral_Conv: 0, 1, numeral n, - 1 and - numeral n *)
+fun is_normal_number t =
+  (case t of
+    \<^Const_>\<open>uminus _ for \<^Const_>\<open>one_class.one _\<close>\<close> => true
+  | \<^Const_>\<open>uminus _ for \<^Const_>\<open>numeral _ for \<^Const_>\<open>Num.One\<close>\<close>\<close> => false
+  | \<^Const_>\<open>uminus _ for \<^Const_>\<open>numeral _ for _\<close>\<close> => true
+  | \<^Const_>\<open>zero_class.zero _\<close> => true
+  | \<^Const_>\<open>one_class.one _\<close> => true
+  | \<^Const_>\<open>numeral _ for \<^Const_>\<open>Num.One\<close>\<close> => false
+  | \<^Const_>\<open>numeral _ for _\<close> => true
+  | _ => false);
+
 local
 
 val bool_conv =
@@ -128,18 +140,6 @@ val int_plus_conv = Numeral_Conv.plus_neg_conv \<^ctyp>\<open>int\<close>;
 val int_plus1_conv = Numeral_Conv.plus1_conv \<^ctyp>\<open>int\<close>;
 
 fun is_nonneg_number t = (case perhaps_number t of SOME n => n >= 0 | NONE => false);
-
-(* numerals in the normal form of Numeral_Conv: 0, 1, numeral n, - 1 and - numeral n *)
-fun is_normal_number t =
-  (case t of
-    \<^Const_>\<open>uminus _ for \<^Const_>\<open>one_class.one _\<close>\<close> => true
-  | \<^Const_>\<open>uminus _ for \<^Const_>\<open>numeral _ for \<^Const_>\<open>Num.One\<close>\<close>\<close> => false
-  | \<^Const_>\<open>uminus _ for \<^Const_>\<open>numeral _ for _\<close>\<close> => true
-  | \<^Const_>\<open>zero_class.zero _\<close> => true
-  | \<^Const_>\<open>one_class.one _\<close> => true
-  | \<^Const_>\<open>numeral _ for \<^Const_>\<open>Num.One\<close>\<close> => false
-  | \<^Const_>\<open>numeral _ for _\<close> => true
-  | _ => false);
 
 (* t == t' for a linear term t of an instance of a body normalized by linearize_conv, with the
    bound variable ordered last and replaced by the number i: t' is t with its constant part
@@ -672,6 +672,13 @@ fun neg_numeral_conv ct =
   | \<^Const_>\<open>uminus _ for \<^Const_>\<open>zero_class.zero _\<close>\<close> => @{lemma \<open>- 0 \<equiv> (0::int)\<close> by simp}
   | _ => Thm.reflexive ct);
 
+(* n == n' for a numeral n and its normal form n' *)
+fun norm_number_conv ct =
+  (case Thm.term_of ct of
+    \<^Const_>\<open>uminus _ for _\<close> => (Conv.arg_conv norm_number_conv then_conv neg_numeral_conv) ct
+  | \<^Const_>\<open>numeral _ for \<^Const_>\<open>Num.One\<close>\<close> => @{lemma \<open>numeral Num.One \<equiv> (1::int)\<close> by simp}
+  | _ => Thm.reflexive ct);
+
 (* negation of a linear term in normal form, as computed by lint: - (c * v + r) == c' * v + r'
    with the numeral c' and the linear term r' in normal form; the recursion follows the summands *)
 fun neg_linear_conv ct =
@@ -725,28 +732,6 @@ fun negated_atom_conv ct t' =
     | _ => NONE)
   end;
 
-(* common factors of linear atoms in normal form, as computed by lin: if all numerals of an atom
-   share a factor g > 1, they are divided by g, such that the coefficients passed on to the next
-   quantifier stay small *)
-
-local
-
-(* the gcd of g and the numerals of a linear term in normal form; stops as soon as it is 1 *)
-fun lin_gcd 1 _ = 1
-  | lin_gcd g \<^Const_>\<open>plus _ for \<^Const_>\<open>times _ for c _\<close> r\<close> =
-      lin_gcd (Integer.gcd g (dest_number c)) r
-  | lin_gcd g \<^Const_>\<open>times _ for c _\<close> = Integer.gcd g (dest_number c)
-  | lin_gcd g t = Integer.gcd g (dest_number t);
-
-fun lin_div g \<^Const_>\<open>plus _ for \<^Const_>\<open>times _ for c v\<close> r\<close> =
-      addC $ (mulC $ HOLogic.mk_number iT (dest_number c div g) $ v) $ lin_div g r
-  | lin_div g \<^Const_>\<open>times _ for c v\<close> = mulC $ HOLogic.mk_number iT (dest_number c div g) $ v
-  | lin_div g t = HOLogic.mk_number iT (dest_number t div g);
-
-fun has_var \<^Const_>\<open>plus _ for _ _\<close> = true
-  | has_var \<^Const_>\<open>times _ for _ _\<close> = true
-  | has_var _ = false;
-
 (* g * L' == L for a numeral g and a linear term L' in normal form; the recursion follows the
    summands of L' *)
 fun mult_lin_conv cg cL' =
@@ -798,6 +783,28 @@ fun cancel_lemma c ck ca cb =
       lemma \<open>numeral k * a dvd numeral k * b \<equiv> a dvd b\<close> for a b :: int
         by (unfold atomize_eq) (rule dvd_times_left_cancel_iff, simp)\<close>;
 
+(* common factors of linear atoms in normal form, as computed by lin: if all numerals of an atom
+   share a factor g > 1, they are divided by g, such that the coefficients passed on to the next
+   quantifier stay small *)
+
+local
+
+(* the gcd of g and the numerals of a linear term in normal form *)
+fun lin_gcd 1 _ = 1
+  | lin_gcd g \<^Const_>\<open>plus _ for \<^Const_>\<open>times _ for c _\<close> r\<close> =
+      lin_gcd (Integer.gcd g (dest_number c)) r
+  | lin_gcd g \<^Const_>\<open>times _ for c _\<close> = Integer.gcd g (dest_number c)
+  | lin_gcd g t = Integer.gcd g (dest_number t);
+
+fun lin_div g \<^Const_>\<open>plus _ for \<^Const_>\<open>times _ for c v\<close> r\<close> =
+      addC $ (mulC $ HOLogic.mk_number iT (dest_number c div g) $ v) $ lin_div g r
+  | lin_div g \<^Const_>\<open>times _ for c v\<close> = mulC $ HOLogic.mk_number iT (dest_number c div g) $ v
+  | lin_div g t = HOLogic.mk_number iT (dest_number t div g);
+
+fun has_var \<^Const_>\<open>plus _ for _ _\<close> = true
+  | has_var \<^Const_>\<open>times _ for _ _\<close> = true
+  | has_var _ = false;
+
 fun cancel_rel ctxt ct =
   (case Thm.term_of ct of
     \<^Const_>\<open>Not for _\<close> =>
@@ -838,7 +845,13 @@ end;
 fun linearize_conv ctxt vs ct = case Thm.term_of ct of
   Const(\<^const_name>\<open>Rings.dvd\<close>,_)$_$_ =>
   let
-    val th = Conv.binop_conv (lint_conv ctxt vs) ct
+    val th0 = Conv.binop_conv (lint_conv ctxt vs) ct
+    (* the divisor in normal form, as expected by the numeral arithmetic *)
+    val th =
+      if is_normal_number (Thm.term_of (Thm.dest_arg1 (Thm.rhs_of th0))) then
+        th0
+      else
+        Conv.fconv_rule (Conv.arg_conv (Conv.arg1_conv norm_number_conv)) th0
     val (d',t') = Thm.dest_binop (Thm.rhs_of th)
     val (dt',tt') = (Thm.term_of d', Thm.term_of t')
   in if is_number dt' andalso is_number tt'
@@ -853,7 +866,7 @@ fun linearize_conv ctxt vs ct = case Thm.term_of ct of
        val dth =
          case perhaps_number (Thm.term_of d') of
            SOME d => if d < 0 then
-             (Conv.fconv_rule (Conv.arg_conv (Conv.arg1_conv (lint_conv ctxt vs)))
+             (Conv.fconv_rule (Conv.arg_conv (Conv.arg1_conv norm_number_conv))
                               (Thm.transitive th (inst' [d',t'] dvd_uminus))
               handle TERM _ => th)
             else th
@@ -910,32 +923,22 @@ fun unify ctxt q =
   | _ => (acc, dacc)
   val (cs,ds) = h ([],[]) p
   val l = Integer.lcms (union (op =) cs ds)
+  (* a REL b == k * a REL k * b for k > 0, with the products distributed over the linear terms a
+     and b *)
   fun cv k ct =
-    let
-      val (tm as b$s$t) = Thm.term_of ct
-      val tm' = b$(linear_cmul k s)$(linear_cmul k t)
-    in
-      if tm' aconv tm then
-        Thm.reflexive ct
-      else
-        ((HOLogic.eq_const bT)$tm$tm' |> HOLogic.mk_Trueprop |> provelin ctxt) RS eq_reflection
-    end
-  fun nzprop x =
-   let
-    val th =
-     Simplifier.rewrite (put_simpset lin_ss ctxt)
-      (HOLogic.mk_judgment (Thm.apply \<^cterm>\<open>Not\<close>
-           (Thm.apply (Thm.apply \<^cterm>\<open>(=) :: int => _\<close> (Numeral.mk_cnumber \<^ctyp>\<open>int\<close> x))
-           \<^cterm>\<open>0::int\<close>)))
-   in Thm.equal_elim (Thm.symmetric th) TrueI end;
-  val notz =
-    let val tab = fold (fn x => Inttab.update (x, nzprop (l div x))) ds Inttab.empty
-    in
-      fn ct => the (Inttab.lookup tab (ct |> Thm.term_of |> dest_number))
-        handle Option.Option =>
-          (writeln ("noz: Theorems-Table contains no entry for " ^
-              Syntax.string_of_term ctxt (Thm.term_of ct)); raise Option.Option)
-    end
+    if k = 1 then
+      Thm.reflexive ct
+    else
+      let
+        val c = #1 (Term.dest_Const (Term.head_of (Thm.term_of ct)));
+        val ck = Thm.cterm_of ctxt (HOLogic.mk_numeral k);
+        val cg = Thm.apply \<^cterm>\<open>numeral :: num \<Rightarrow> int\<close> ck;
+        val (ca, cb) = Thm.dest_binop ct;
+        val th1 = Thm.symmetric (cancel_lemma c ck ca cb);
+        val th2 =
+          Thm.combination (Thm.combination (Thm.reflexive (Thm.dest_fun2 ct)) (mult_lin_conv cg ca))
+            (mult_lin_conv cg cb);
+      in Thm.transitive th1 th2 end
   fun unit_conv t =
    case Thm.term_of t of
    Const(\<^const_name>\<open>HOL.conj\<close>,_)$_$_ => Conv.binop_conv unit_conv t
@@ -949,20 +952,8 @@ fun unify ctxt q =
     if x=y andalso member (op =)
       [\<^const_name>\<open>Orderings.less\<close>, \<^const_name>\<open>Orderings.less_eq\<close>] s
     then cv (l div dest_number c) t else Thm.reflexive t
-  | Const(\<^const_name>\<open>Rings.dvd\<close>,_)$d$(r as (Const(\<^const_name>\<open>Groups.plus\<close>,_)$(Const(\<^const_name>\<open>Groups.times\<close>,_)$c$y)$_)) =>
-    if x=y then
-      let
-       val k = l div dest_number c
-       val kt = HOLogic.mk_number iT k
-       val th1 = inst' [Thm.dest_arg1 t, Thm.dest_arg t]
-             ((Thm.dest_arg t |> funpow 2 Thm.dest_arg1 |> notz) RS @{thm zdvd_mono})
-       val (d',t') = (mulC$kt$d, mulC$kt$r)
-       val thc = (provelin ctxt ((HOLogic.eq_const iT)$d'$(lint [] d') |> HOLogic.mk_Trueprop))
-                   RS eq_reflection
-       val tht = (provelin ctxt ((HOLogic.eq_const iT)$t'$(linear_cmul k r) |> HOLogic.mk_Trueprop))
-                 RS eq_reflection
-      in Thm.transitive th1 (Thm.combination (Drule.arg_cong_rule dvdc thc) tht) end
-    else Thm.reflexive t
+  | Const(\<^const_name>\<open>Rings.dvd\<close>,_)$_$(Const(\<^const_name>\<open>Groups.plus\<close>,_)$(Const(\<^const_name>\<open>Groups.times\<close>,_)$c$y)$_) =>
+    if x=y then cv (l div dest_number c) t else Thm.reflexive t
   | _ => Thm.reflexive t
   val uth = unit_conv p
   val clt =  Numeral.mk_cnumber \<^ctyp>\<open>int\<close> l
