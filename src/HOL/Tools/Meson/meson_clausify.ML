@@ -274,33 +274,39 @@ fun args_fun_type args T = fold_rev (fn (_, U) => fn T => U --> T) args T
 fun app_frees t args = fold (fn arg => fn t => t $ Free arg) args t
 
 (* "\<exists>f. \<forall>args. (\<exists>x. body x) \<longrightarrow> body (f args)", where x is not among the args *)
-fun skolem_function_exists ctxt names args (x, T) body =
+fun skolem_function_exists ctxt args (x, T) body =
   let
     val fT = args_fun_type args T
-    val B_name = fst (Name.variant "B" names)
-    val B_T = args_fun_type args (T --> \<^Type>\<open>bool\<close>)
-    val B_args = app_frees (Free (B_name, B_T)) args
-    val ex = HOLogic.mk_exists (x, T, B_args $ Free (x, T))
-    val goal =
-      HOLogic.mk_exists (x, fT,
-        fold_rev (fn (y, U) => fn t => HOLogic.mk_all (y, U, t)) args
-          (HOLogic.mk_imp (ex, B_args $ app_frees (Free (x, fT)) args)))
-    val witness =
-      fold_rev absfree args (HOLogic.choice_const T $ absfree (x, T) (B_args $ Free (x, T)))
-    val exI' =
-      Thm.instantiate' [SOME (Thm.ctyp_of ctxt fT)] [NONE, SOME (Thm.cterm_of ctxt witness)]
-        @{thm exI}
-    (* proved for a predicate variable first, to keep the terms of the proof small *)
-    val lemma =
-      Goal.prove ctxt [B_name] [] (HOLogic.mk_Trueprop goal) (fn {context = ctxt', ...} =>
-        resolve_tac ctxt' [exI'] 1 THEN
-        REPEAT_DETERM_N (length args) (resolve_tac ctxt' @{thms allI} 1) THEN
-        resolve_tac ctxt' @{thms impI} 1 THEN
-        eresolve_tac ctxt' @{thms someI_ex} 1)
+    (* derived for a predicate variable first, to keep the terms of the derivation small *)
+    val B = (("B", 0), args_fun_type args (T --> \<^Type>\<open>bool\<close>))
+    val B_args = app_frees (Var B) args
+    val B_x = absfree (x, T) (B_args $ Free (x, T))
+    fun all_intr arg th =
+      let val a = Thm.cterm_of ctxt (Free arg)
+      in
+        Thm.implies_elim
+          \<^instantiate>\<open>'a = \<open>Thm.ctyp_of_cterm a\<close> and
+              Q = \<open>Thm.lambda a (Thm.dest_arg (Thm.cprop_of th))\<close> in
+            lemma \<open>(\<And>a. Q a) \<Longrightarrow> \<forall>a. Q a\<close> for Q :: \<open>'a \<Rightarrow> bool\<close> by (rule allI)\<close>
+          (Thm.forall_intr a th)
+      end
+    val Q =
+      absfree (x, fT)
+        (fold_rev (fn (y, U) => fn t => HOLogic.mk_all (y, U, t)) args
+          (HOLogic.mk_imp
+            (HOLogic.exists_const T $ B_x, B_args $ app_frees (Free (x, fT)) args)))
+    val witness = fold_rev absfree args (HOLogic.choice_const T $ B_x)
   in
-    lemma
+    Thm.implies_elim
+      (\<^instantiate>\<open>'a = \<open>Thm.ctyp_of ctxt fT\<close> and Q = \<open>Thm.cterm_of ctxt Q\<close> and
+          w = \<open>Thm.cterm_of ctxt witness\<close> in
+        lemma \<open>Q w \<Longrightarrow> \<exists>f. Q f\<close> for Q :: \<open>'a \<Rightarrow> bool\<close> by (rule exI)\<close>
+       |> Conv.fconv_rule (Thm.beta_conversion true))
+      (fold_rev all_intr args
+        \<^instantiate>\<open>'a = \<open>Thm.ctyp_of ctxt T\<close> and P = \<open>Thm.cterm_of ctxt B_args\<close> in
+          lemma \<open>(\<exists>x. P x) \<longrightarrow> P (SOME x. P x)\<close> for P :: \<open>'a \<Rightarrow> bool\<close> by (blast intro: someI_ex)\<close>)
     |> Thm.instantiate (TVars.empty,
-        Vars.make1 (((B_name, 0), B_T), Thm.cterm_of ctxt (fold_rev absfree args body)))
+        Vars.make1 (B, Thm.cterm_of ctxt (fold_rev absfree args body)))
     |> Conv.fconv_rule (Thm.beta_conversion true)
   end
 
@@ -352,7 +358,7 @@ fun skolem_theorems_of_group ctxt tuple_name (group : existential list) =
     (* "(\<And>f. H f \<Longrightarrow> ?R) \<Longrightarrow> ?R" for each function, and "H f" for the fixed one *)
     val elims =
       map2 (fn {body, ...} => fn (var, args) =>
-          skolem_function_exists ctxt names' args var (apply_funs body) RS @{thm exE})
+          skolem_function_exists ctxt args var (apply_funs body) RS @{thm exE})
         group argss
     val specs =
       map2 (fn elim => fn f =>
