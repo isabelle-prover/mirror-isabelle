@@ -621,21 +621,86 @@ fun cnf_axiom_deferred simp_options ctxt0 options ax_no th =
 
 (**** EXAMPLES ****)
 
+(* the context of an assumed fact with fixed variables *)
+fun context_of fact =
+  \<^context>
+  |> Variable.add_fixes_direct (Term.add_free_names (Thm.term_of fact) [])
+  |> Variable.declare_term (Thm.term_of fact)
+
+
+(*** NNF ***)
+
+local
+  fun nnf new_skolem ctxt th = nnf_axiom Meson.simp_options_all_true new_skolem 0 th ctxt
+
+  (* Does a theorem have the given negation normal form, where existentials are kept? *)
+  fun check_nnf_thm th prop =
+    (case nnf false \<^context> th of
+      (NONE, (nnf_th, _)) => Thm.prop_of nnf_th aconv prop
+    | _ => false)
+
+  fun check_nnf fact prop =
+    (case nnf false (context_of fact) (Thm.assume fact) of
+      (NONE, (nnf_th, _)) => Thm.prop_of nnf_th aconv prop
+    | _ => false)
+
+  (* Does a fact have the given prenex normal form with all existentials in front, and the
+     given matrix for the new Skolemization? *)
+  fun check_nnf_new_skolem fact (prenex, matrix) =
+    (case nnf true (context_of fact) (Thm.assume fact) of
+      (SOME (prenex_th, matrix_ct), (nnf_th, _)) =>
+        Thm.prop_of prenex_th aconv prenex andalso Thm.term_of matrix_ct aconv matrix andalso
+        Thm.prop_of nnf_th aconv matrix
+    | _ => false)
+in
+  val _ = \<^assert>
+    (check_nnf \<^cprop>\<open>\<forall>x::nat. P x \<longrightarrow> Q x\<close>
+      \<^prop>\<open>\<forall>x::nat. \<not> P x \<or> Q x\<close>)
+
+  val _ = \<^assert>
+    (check_nnf \<^cprop>\<open>\<not> (\<forall>x::nat. P x \<longrightarrow> (\<exists>y::nat. R x y))\<close>
+      \<^prop>\<open>\<exists>x::nat. P x \<and> (\<forall>y::nat. \<not> R x y)\<close>)
+
+  val _ = \<^assert>
+    (check_nnf \<^cprop>\<open>(\<forall>x::nat. P x) \<longleftrightarrow> A\<close>
+      \<^prop>\<open>((\<exists>x::nat. \<not> P x) \<or> A) \<and> (\<not> A \<or> (\<forall>x::nat. P x))\<close>)
+
+  val _ = \<^assert>
+    (check_nnf \<^cprop>\<open>(if A then B else C) \<and> (\<exists>!x::nat. P x)\<close>
+      \<^prop>\<open>((\<not> A \<or> B) \<and> (A \<or> C)) \<and> (\<exists>x::nat. P x \<and> (\<forall>y. \<not> P y \<or> y = x))\<close>)
+
+  val _ = \<^assert>
+    (check_nnf \<^cprop>\<open>(\<And>x::nat. P x \<Longrightarrow> Q x) \<Longrightarrow> A\<close>
+      \<^prop>\<open>(\<exists>x::nat. P x \<and> \<not> Q x) \<or> A\<close>)
+
+  val _ = \<^assert>
+    (check_nnf \<^cprop>\<open>f = (\<lambda>x::nat. Suc x)\<close>
+      \<^prop>\<open>\<forall>x::nat. f x = Suc x\<close>)
+
+  val _ = \<^assert>
+    (check_nnf_thm @{thm exE}
+      \<^prop>\<open>(\<forall>x::'a. \<not> P x) \<or> (\<exists>x::'a. P x)\<close>)
+
+  val _ = \<^assert>
+    (check_nnf_new_skolem \<^cprop>\<open>\<forall>x::nat. P x \<longrightarrow> (\<exists>y::nat. R x y)\<close>
+      (\<^prop>\<open>\<exists>y. \<forall>x::nat. \<not> P x \<or> R x (y x :: nat)\<close>,
+       \<^prop>\<open>\<not> P (MesonV_0_1_0_x :: nat) \<or> R MesonV_0_1_0_x (MesonSK_0_0_0_y MesonV_0_1_0_x :: nat)\<close>))
+end
+
+
+(*** CNF ***)
+
 local
   val options = {new_skolem = false, combs = true, refl = true}
   fun has_placeholder t = exists (String.isPrefix "sko_" o fst) (Term.add_frees t [])
 
   fun cnf fact =
-    let
-      val ctxt =
-        \<^context>
-        |> Variable.add_fixes_direct (Term.add_free_names (Thm.term_of fact) [])
-        |> Variable.declare_term (Thm.term_of fact)
+    let val ctxt = context_of fact
     in
       (fst (cnf_axiom_deferred Meson.simp_options_all_true ctxt options 0 (Thm.assume fact)),
        snd (cnf_axiom Meson.simp_options_all_true ctxt options 0 (Thm.assume fact)))
     end
-in
+
   (* Does a fact have the given clauses in terms of placeholders for the tuples of Skolem
      functions, with the given hypotheses that specify the placeholders? *)
   fun check_cnf fact (clauses, hyps) =
@@ -662,72 +727,67 @@ in
       eq_list Thm.eq_thm_prop (deferred, direct) andalso
       not (exists has_placeholder (maps Thm.hyps_of deferred))
     end
+in
+  val _ = \<^assert>
+    (check_cnf \<^cprop>\<open>\<forall>x::nat. P x \<longrightarrow> Q x\<close>
+      (\<^props_pat>\<open>\<open>\<not> P ?x \<or> Q ?x\<close> for P Q :: \<open>nat \<Rightarrow> bool\<close>\<close>, []))
+
+  val _ = \<^assert>
+    (check_cnf \<^cprop>\<open>\<forall>x::nat. P x \<longrightarrow> (\<exists>y::nat. R x y)\<close>
+      (\<^props_pat>\<open>\<open>\<not> P ?x \<or> R ?x (skolem (\<lambda>R x. SOME y. R x y) R ?x)\<close> for
+          P :: \<open>nat \<Rightarrow> bool\<close> and R :: \<open>nat \<Rightarrow> nat \<Rightarrow> bool\<close>\<close>,
+       []))
+
+  val _ = \<^assert>
+    (check_cnf \<^cprop>\<open>(\<exists>x::nat. P x) \<and> (\<forall>u::nat. \<exists>y::nat. R u y)\<close>
+      (\<^props_pat>\<open>\<open>P (skolem Eps P)\<close> and \<open>R ?u (skolem (\<lambda>R u. SOME y. R u y) R ?u)\<close> for
+          P :: \<open>nat \<Rightarrow> bool\<close> and R :: \<open>nat \<Rightarrow> nat \<Rightarrow> bool\<close>\<close>,
+       []))
+
+  (* the Skolem functions for y and z are the components of the pair sko_0_0: fact 0, group of
+     existential 0; the last proposition is the hypothesis *)
+  val _ = \<^assert>
+    (check_cnf \<^cprop>\<open>\<forall>u::nat. \<exists>y::nat. R u y \<and> (\<exists>z::nat. S y z)\<close>
+      (chop 2
+        \<^props_pat>\<open>\<open>R ?u (skolem (fst sko_0_0) R S ?u)\<close> and
+          \<open>S (skolem (fst sko_0_0) R S ?u) (skolem (snd sko_0_0) R S ?u)\<close> and
+          \<open>(\<forall>R S u. (\<exists>y. R u y \<and> (\<exists>z. S y z)) \<longrightarrow>
+              R u (skolem (fst sko_0_0) R S u) \<and> (\<exists>z. S (skolem (fst sko_0_0) R S u) z)) \<and>
+            (\<forall>R S u. (\<exists>z. S (skolem (fst sko_0_0) R S u) z) \<longrightarrow>
+              S (skolem (fst sko_0_0) R S u) (skolem (snd sko_0_0) R S u))\<close> for
+          R S :: \<open>nat \<Rightarrow> nat \<Rightarrow> bool\<close> and sko_0_0\<close>))
+
+  val _ = \<^assert>
+    (check_cnf \<^cprop>\<open>\<exists>x::nat. P x \<and> (\<exists>y::nat. R x y \<and> (\<exists>z::nat. S y z))\<close>
+      (chop 3
+        \<^props_pat>\<open>\<open>P (skolem (fst sko_0_0) P R S)\<close> and
+          \<open>R (skolem (fst sko_0_0) P R S) (skolem (fst (snd sko_0_0)) P R S)\<close> and
+          \<open>S (skolem (fst (snd sko_0_0)) P R S) (skolem (snd (snd sko_0_0)) P R S)\<close> and
+          \<open>(\<forall>P R S. (\<exists>x. P x \<and> (\<exists>y. R x y \<and> (\<exists>z. S y z))) \<longrightarrow>
+              P (skolem (fst sko_0_0) P R S) \<and>
+              (\<exists>y. R (skolem (fst sko_0_0) P R S) y \<and> (\<exists>z. S y z))) \<and>
+            (\<forall>P R S. (\<exists>y. R (skolem (fst sko_0_0) P R S) y \<and> (\<exists>z. S y z)) \<longrightarrow>
+              R (skolem (fst sko_0_0) P R S) (skolem (fst (snd sko_0_0)) P R S) \<and>
+              (\<exists>z. S (skolem (fst (snd sko_0_0)) P R S) z)) \<and>
+            (\<forall>P R S. (\<exists>z. S (skolem (fst (snd sko_0_0)) P R S) z) \<longrightarrow>
+              S (skolem (fst (snd sko_0_0)) P R S) (skolem (snd (snd sko_0_0)) P R S))\<close> for
+          P :: \<open>nat \<Rightarrow> bool\<close> and R S :: \<open>nat \<Rightarrow> nat \<Rightarrow> bool\<close> and sko_0_0\<close>))
+
+  val _ = \<^assert>
+    (check_cnf \<^cprop>\<open>(\<exists>x::nat. P x) \<and> (\<forall>u::nat. \<exists>y::nat. R u y \<and> (\<exists>z::nat. S y z))\<close>
+      (chop 3
+        \<^props_pat>\<open>\<open>P (skolem Eps P)\<close> and
+          \<open>R ?u (skolem (fst sko_0_1) R S ?u)\<close> and
+          \<open>S (skolem (fst sko_0_1) R S ?u) (skolem (snd sko_0_1) R S ?u)\<close> and
+          \<open>(\<forall>R S u. (\<exists>y. R u y \<and> (\<exists>z. S y z)) \<longrightarrow>
+              R u (skolem (fst sko_0_1) R S u) \<and> (\<exists>z. S (skolem (fst sko_0_1) R S u) z)) \<and>
+            (\<forall>R S u. (\<exists>z. S (skolem (fst sko_0_1) R S u) z) \<longrightarrow>
+              S (skolem (fst sko_0_1) R S u) (skolem (snd sko_0_1) R S u))\<close> for
+          P :: \<open>nat \<Rightarrow> bool\<close> and R S :: \<open>nat \<Rightarrow> nat \<Rightarrow> bool\<close> and sko_0_1\<close>))
+
+  val _ = \<^assert>
+    (check_cnf_without_placeholders
+      \<^cprop>\<open>\<forall>u::'a. \<exists>y::'a. R u y \<and> (\<exists>z::'a. S y z)\<close>)
 end
-
-val _ = \<^assert>
-  (check_cnf \<^cprop>\<open>\<forall>x::nat. P x \<longrightarrow> Q x\<close>
-    (\<^props_pat>\<open>\<open>\<not> P ?x \<or> Q ?x\<close> for P Q :: \<open>nat \<Rightarrow> bool\<close>\<close>, []))
-
-(* an existential without dependencies has a Skolem term of its own, whose arguments are the
-   free variables of its body *)
-val _ = \<^assert>
-  (check_cnf \<^cprop>\<open>\<forall>x::nat. P x \<longrightarrow> (\<exists>y::nat. R x y)\<close>
-    (\<^props_pat>\<open>\<open>\<not> P ?x \<or> R ?x (skolem (\<lambda>R x. SOME y. R x y) R ?x)\<close> for
-        P :: \<open>nat \<Rightarrow> bool\<close> and R :: \<open>nat \<Rightarrow> nat \<Rightarrow> bool\<close>\<close>,
-     []))
-
-val _ = \<^assert>
-  (check_cnf \<^cprop>\<open>(\<exists>x::nat. P x) \<and> (\<forall>u::nat. \<exists>y::nat. R u y)\<close>
-    (\<^props_pat>\<open>\<open>P (skolem Eps P)\<close> and \<open>R ?u (skolem (\<lambda>R u. SOME y. R u y) R ?u)\<close> for
-        P :: \<open>nat \<Rightarrow> bool\<close> and R :: \<open>nat \<Rightarrow> nat \<Rightarrow> bool\<close>\<close>,
-     []))
-
-(* the Skolem functions for y and z are the components of the pair sko_0_0: fact 0, group of
-   existential 0; the last proposition is the hypothesis *)
-val _ = \<^assert>
-  (check_cnf \<^cprop>\<open>\<forall>u::nat. \<exists>y::nat. R u y \<and> (\<exists>z::nat. S y z)\<close>
-    (chop 2
-      \<^props_pat>\<open>\<open>R ?u (skolem (fst sko_0_0) R S ?u)\<close> and
-        \<open>S (skolem (fst sko_0_0) R S ?u) (skolem (snd sko_0_0) R S ?u)\<close> and
-        \<open>(\<forall>R S u. (\<exists>y. R u y \<and> (\<exists>z. S y z)) \<longrightarrow>
-            R u (skolem (fst sko_0_0) R S u) \<and> (\<exists>z. S (skolem (fst sko_0_0) R S u) z)) \<and>
-          (\<forall>R S u. (\<exists>z. S (skolem (fst sko_0_0) R S u) z) \<longrightarrow>
-            S (skolem (fst sko_0_0) R S u) (skolem (snd sko_0_0) R S u))\<close> for
-        R S :: \<open>nat \<Rightarrow> nat \<Rightarrow> bool\<close> and sko_0_0\<close>))
-
-(* z depends on y, and y on x: one group *)
-val _ = \<^assert>
-  (check_cnf \<^cprop>\<open>\<exists>x::nat. P x \<and> (\<exists>y::nat. R x y \<and> (\<exists>z::nat. S y z))\<close>
-    (chop 3
-      \<^props_pat>\<open>\<open>P (skolem (fst sko_0_0) P R S)\<close> and
-        \<open>R (skolem (fst sko_0_0) P R S) (skolem (fst (snd sko_0_0)) P R S)\<close> and
-        \<open>S (skolem (fst (snd sko_0_0)) P R S) (skolem (snd (snd sko_0_0)) P R S)\<close> and
-        \<open>(\<forall>P R S. (\<exists>x. P x \<and> (\<exists>y. R x y \<and> (\<exists>z. S y z))) \<longrightarrow>
-            P (skolem (fst sko_0_0) P R S) \<and>
-            (\<exists>y. R (skolem (fst sko_0_0) P R S) y \<and> (\<exists>z. S y z))) \<and>
-          (\<forall>P R S. (\<exists>y. R (skolem (fst sko_0_0) P R S) y \<and> (\<exists>z. S y z)) \<longrightarrow>
-            R (skolem (fst sko_0_0) P R S) (skolem (fst (snd sko_0_0)) P R S) \<and>
-            (\<exists>z. S (skolem (fst (snd sko_0_0)) P R S) z)) \<and>
-          (\<forall>P R S. (\<exists>z. S (skolem (fst (snd sko_0_0)) P R S) z) \<longrightarrow>
-            S (skolem (fst (snd sko_0_0)) P R S) (skolem (snd (snd sko_0_0)) P R S))\<close> for
-        P :: \<open>nat \<Rightarrow> bool\<close> and R S :: \<open>nat \<Rightarrow> nat \<Rightarrow> bool\<close> and sko_0_0\<close>))
-
-(* x keeps its own Skolem term; y and z form the group of existential 1 *)
-val _ = \<^assert>
-  (check_cnf \<^cprop>\<open>(\<exists>x::nat. P x) \<and> (\<forall>u::nat. \<exists>y::nat. R u y \<and> (\<exists>z::nat. S y z))\<close>
-    (chop 3
-      \<^props_pat>\<open>\<open>P (skolem Eps P)\<close> and
-        \<open>R ?u (skolem (fst sko_0_1) R S ?u)\<close> and
-        \<open>S (skolem (fst sko_0_1) R S ?u) (skolem (snd sko_0_1) R S ?u)\<close> and
-        \<open>(\<forall>R S u. (\<exists>y. R u y \<and> (\<exists>z. S y z)) \<longrightarrow>
-            R u (skolem (fst sko_0_1) R S u) \<and> (\<exists>z. S (skolem (fst sko_0_1) R S u) z)) \<and>
-          (\<forall>R S u. (\<exists>z. S (skolem (fst sko_0_1) R S u) z) \<longrightarrow>
-            S (skolem (fst sko_0_1) R S u) (skolem (snd sko_0_1) R S u))\<close> for
-        P :: \<open>nat \<Rightarrow> bool\<close> and R S :: \<open>nat \<Rightarrow> nat \<Rightarrow> bool\<close> and sko_0_1\<close>))
-
-(* a fact with type variables may be used at several types: no placeholder is kept *)
-val _ = \<^assert>
-  (check_cnf_without_placeholders
-    \<^cprop>\<open>\<forall>u::'a. \<exists>y::'a. R u y \<and> (\<exists>z::'a. S y z)\<close>)
 
 end;
