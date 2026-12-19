@@ -105,6 +105,7 @@ val int_times_conv = Numeral_Conv.times_neg_conv \<^ctyp>\<open>int\<close>;
 val int_eq_conv = Numeral_Conv.eq_neg_conv \<^ctyp>\<open>int\<close>;
 val int_dvd_conv = Numeral_Conv.dvd_neg_conv \<^ctyp>\<open>int\<close>;
 val int_less_conv = Numeral_Conv.less_neg_conv \<^ctyp>\<open>int\<close>;
+val int_plus_conv = Numeral_Conv.plus_neg_conv \<^ctyp>\<open>int\<close>;
 
 (* numerals in the normal form of Numeral_Conv: 0, 1, numeral n, - 1 and - numeral n *)
 fun is_normal_number t =
@@ -136,7 +137,6 @@ val bool_conv =
   |> Conv.try_conv;
 
 val int_le_conv = Numeral_Conv.le_neg_conv \<^ctyp>\<open>int\<close>;
-val int_plus_conv = Numeral_Conv.plus_neg_conv \<^ctyp>\<open>int\<close>;
 val int_plus1_conv = Numeral_Conv.plus1_conv \<^ctyp>\<open>int\<close>;
 
 fun is_nonneg_number t = (case perhaps_number t of SOME n => n >= 0 | NONE => false);
@@ -646,17 +646,6 @@ fun lin (vs as _::_) (Const (\<^const_name>\<open>Not\<close>, _) $ (Const (\<^c
       | t => b$zero$t)
   | lin vs fm = fm;
 
-fun lint_conv ctxt vs ct =
-  let
-    val t = Thm.term_of ct
-    val t' = lint vs t
-  in
-    if t' aconv t then
-      Thm.reflexive ct
-    else
-      provelin ctxt ((HOLogic.eq_const iT)$t$t' |> HOLogic.mk_Trueprop) RS eq_reflection
-  end;
-
 fun is_intrel_type T = T = \<^typ>\<open>int => int => bool\<close>;
 
 fun is_intrel (b$_$_) = is_intrel_type (fastype_of b)
@@ -765,6 +754,230 @@ fun mult_lin_conv cg cL' =
       end
   | _ => int_times_conv cg cL');
 
+(* linear terms and atoms in normal form with dedicated proofs: t == lint vs t and t == lin vs t;
+   the recursion follows the structure of t and the summands of the normal forms *)
+
+(* L1 + L2 == L for linear terms L1 and L2 in normal form, with L as computed by linear_add *)
+fun add_lin_conv vs cL1 cL2 =
+  (case (Thm.term_of cL1, Thm.term_of cL2) of
+    (\<^Const_>\<open>plus _ for \<^Const_>\<open>times _ for _ v1\<close> _\<close>,
+     \<^Const_>\<open>plus _ for \<^Const_>\<open>times _ for _ v2\<close> _\<close>) =>
+      if v1 = v2 then
+        add_same_conv vs cL1 cL2
+      else if earlier vs v1 v2 then
+        add_left_conv vs cL1 cL2
+      else
+        add_right_conv vs cL1 cL2
+  | (\<^Const_>\<open>plus _ for \<^Const_>\<open>times _ for _ _\<close> _\<close>, _) => add_left_conv vs cL1 cL2
+  | (_, \<^Const_>\<open>plus _ for \<^Const_>\<open>times _ for _ _\<close> _\<close>) => add_right_conv vs cL1 cL2
+  | _ => int_plus_conv cL1 cL2)
+and add_same_conv vs cL1 cL2 =
+  let
+    val (ccv1, cr1) = Thm.dest_binop cL1;
+    val (cc1, cv) = Thm.dest_binop ccv1;
+    val (ccv2, cr2) = Thm.dest_binop cL2;
+    val cc2 = Thm.dest_arg1 ccv2;
+    val th1 = int_plus_conv cc1 cc2;
+    val th2 = add_lin_conv vs cr1 cr2;
+    val cc = Thm.rhs_of th1;
+    val cr = Thm.rhs_of th2;
+  in
+    if Thm.term_of cc aconv zero then
+      Thm.implies_elim (Thm.implies_elim
+        \<^instantiate>\<open>c1 = cc1 and c2 = cc2 and v = cv and r1 = cr1 and r2 = cr2 and r = cr in
+          lemma \<open>c1 + c2 \<equiv> 0 \<Longrightarrow> r1 + r2 \<equiv> r \<Longrightarrow> c1 * v + r1 + (c2 * v + r2) \<equiv> r\<close>
+            for c1 c2 v r1 r2 r :: int
+            by (unfold atomize_eq)
+              (metis add.assoc add.left_commute distrib_right mult_zero_left add_0)\<close>
+        th1) th2
+    else
+      Thm.implies_elim (Thm.implies_elim
+        \<^instantiate>\<open>c1 = cc1 and c2 = cc2 and v = cv and r1 = cr1 and r2 = cr2 and c = cc and
+            r = cr in
+          lemma \<open>c1 + c2 \<equiv> c \<Longrightarrow> r1 + r2 \<equiv> r \<Longrightarrow> c1 * v + r1 + (c2 * v + r2) \<equiv> c * v + r\<close>
+            for c1 c2 c v r1 r2 r :: int
+            by (unfold atomize_eq) (metis add.assoc add.left_commute distrib_right)\<close>
+        th1) th2
+  end
+and add_left_conv vs cL1 cL2 =
+  let
+    val (ccv, cr1) = Thm.dest_binop cL1;
+    val th = add_lin_conv vs cr1 cL2;
+    val cr = Thm.rhs_of th;
+  in
+    Thm.implies_elim
+      \<^instantiate>\<open>cv = ccv and r1 = cr1 and l2 = cL2 and r = cr in
+        lemma \<open>r1 + l2 \<equiv> r \<Longrightarrow> cv + r1 + l2 \<equiv> cv + r\<close> for cv r1 l2 r :: int
+          by (simp only: add.assoc)\<close>
+      th
+  end
+and add_right_conv vs cL1 cL2 =
+  let
+    val (ccv, cr2) = Thm.dest_binop cL2;
+    val th = add_lin_conv vs cL1 cr2;
+    val cr = Thm.rhs_of th;
+  in
+    Thm.implies_elim
+      \<^instantiate>\<open>cv = ccv and l1 = cL1 and r2 = cr2 and r = cr in
+        lemma \<open>l1 + r2 \<equiv> r \<Longrightarrow> l1 + (cv + r2) \<equiv> cv + r\<close> for cv l1 r2 r :: int
+          by (simp only: add.left_commute [of l1])\<close>
+      th
+  end;
+
+(* n * L == L' for a numeral n in normal form and a linear term L in normal form, with L' as
+   computed by linear_cmul *)
+fun cmul_lin_conv cn cL =
+  (case Thm.term_of cn of
+    \<^Const_>\<open>zero_class.zero _\<close> =>
+      \<^instantiate>\<open>a = cL in lemma \<open>0 * a \<equiv> 0\<close> for a :: int by simp\<close>
+  | _ => mult_lin_conv cn cL);
+
+(* t == lint vs t, except that numerals are put into normal form also when t is a numeral *)
+fun lin_term_conv vs ct =
+  let val t = Thm.term_of ct in
+    if is_normal_number t then
+      Thm.reflexive ct
+    else if is_number t then
+      norm_number_conv ct
+    else
+      (case t of
+        \<^Const_>\<open>uminus _ for _\<close> => (Conv.arg_conv (lin_term_conv vs) then_conv neg_linear_conv) ct
+      | \<^Const_>\<open>plus _ for _ _\<close> =>
+          let
+            val th = Conv.binop_conv (lin_term_conv vs) ct;
+            val (cL1, cL2) = Thm.dest_binop (Thm.rhs_of th);
+          in Thm.transitive th (add_lin_conv vs cL1 cL2) end
+      | \<^Const_>\<open>minus _ for _ _\<close> =>
+          let
+            val (cs, ct') = Thm.dest_binop ct;
+            val th =
+              \<^instantiate>\<open>s = cs and t = ct' in lemma \<open>s - t \<equiv> s + - t\<close> for s t :: int by simp\<close>;
+          in Thm.transitive th (lin_term_conv vs (Thm.rhs_of th)) end
+      | \<^Const_>\<open>times _ for _ _\<close> =>
+          let
+            val th = Conv.binop_conv (lin_term_conv vs) ct;
+            val (cs, ct') = Thm.dest_binop (Thm.rhs_of th);
+          in
+            if is_number (Thm.term_of cs) then
+              Thm.transitive th (cmul_lin_conv cs ct')
+            else if is_number (Thm.term_of ct') then
+              let
+                val th' =
+                  \<^instantiate>\<open>a = cs and b = ct' in
+                    lemma \<open>a * b \<equiv> b * a\<close> for a b :: int by (simp only: mult.commute)\<close>;
+              in Thm.transitive (Thm.transitive th th') (cmul_lin_conv ct' cs) end
+            else
+              raise COOPER "lint: not linear"
+          end
+      | _ => \<^instantiate>\<open>v = ct in lemma \<open>v \<equiv> 1 * v + 0\<close> for v :: int by simp\<close>)
+  end;
+
+fun lint_conv vs ct =
+  if lint vs (Thm.term_of ct) aconv Thm.term_of ct then
+    Thm.reflexive ct
+  else
+    lin_term_conv vs ct;
+
+(* 0 REL c * v + r == c' * v REL' r' with c' > 0, for c < 0 and c > 0 respectively *)
+
+fun neg_coeff th =
+  Conv.fconv_rule (Conv.arg_conv (Conv.arg1_conv (Conv.arg1_conv neg_numeral_conv))) th;
+
+fun eq_neg_lemma cc cv cr =
+  neg_coeff \<^instantiate>\<open>c = cc and v = cv and r = cr in
+    lemma \<open>0 = c * v + r \<equiv> - c * v = r\<close> for c v r :: int by (unfold atomize_eq) auto\<close>;
+
+fun eq_pos_lemma cc cv cr =
+  Conv.fconv_rule (Conv.arg_conv (Conv.arg_conv neg_linear_conv))
+    \<^instantiate>\<open>c = cc and v = cv and r = cr in
+      lemma \<open>0 = c * v + r \<equiv> c * v = - r\<close> for c v r :: int by (unfold atomize_eq) auto\<close>;
+
+fun less_neg_lemma cc cv cr =
+  neg_coeff \<^instantiate>\<open>c = cc and v = cv and r = cr in
+    lemma \<open>0 < c * v + r \<equiv> - c * v < r\<close> for c v r :: int by (unfold atomize_eq) auto\<close>;
+
+fun less_pos_lemma cc cv cr =
+  Conv.fconv_rule (Conv.arg_conv (Conv.arg1_conv neg_linear_conv))
+    \<^instantiate>\<open>c = cc and v = cv and r = cr in
+      lemma \<open>0 < c * v + r \<equiv> - r < c * v\<close> for c v r :: int by (unfold atomize_eq) auto\<close>;
+
+fun le_neg_lemma cc cv cr =
+  neg_coeff \<^instantiate>\<open>c = cc and v = cv and r = cr in
+    lemma \<open>0 \<le> c * v + r \<equiv> - c * v \<le> r\<close> for c v r :: int by (unfold atomize_eq) auto\<close>;
+
+fun le_pos_lemma cc cv cr =
+  Conv.fconv_rule (Conv.arg_conv (Conv.arg1_conv neg_linear_conv))
+    \<^instantiate>\<open>c = cc and v = cv and r = cr in
+      lemma \<open>0 \<le> c * v + r \<equiv> - r \<le> c * v\<close> for c v r :: int by (unfold atomize_eq) auto\<close>;
+
+(* t == lin vs t for an atom t: the linear term t - s of s REL t is normalized, and if its leading
+   variable is the first one x of vs, the summand with x is put on the side where its coefficient
+   is positive *)
+fun lin_atom_conv ctxt [] ct = Thm.reflexive ct
+  | lin_atom_conv ctxt (vs as x :: _) ct =
+      let
+        (* th: ct == (s REL t == 0 REL t - s) *)
+        fun lead neg_lemma pos_lemma th =
+          let
+            val th' = Conv.fconv_rule (Conv.arg_conv (Conv.arg_conv (lin_term_conv vs))) th;
+            val cL = Thm.dest_arg (Thm.rhs_of th');
+          in
+            (case Thm.term_of cL of
+              \<^Const_>\<open>plus _ for \<^Const_>\<open>times _ for c y\<close> _\<close> =>
+                if x <> y then
+                  th'
+                else
+                  let
+                    val (ccv, cr) = Thm.dest_binop cL;
+                    val (cc, cv) = Thm.dest_binop ccv;
+                  in
+                    if dest_number c < 0 then
+                      Thm.transitive th' (neg_lemma cc cv cr)
+                    else
+                      Thm.transitive th' (pos_lemma cc cv cr)
+                  end
+            | _ => th')
+          end;
+      in
+        (case Thm.term_of ct of
+          \<^Const_>\<open>Not for \<^Const_>\<open>less \<^Type>\<open>int\<close> for _ _\<close>\<close> =>
+            let
+              val (cs, ct') = Thm.dest_binop (Thm.dest_arg ct);
+              val th =
+                \<^instantiate>\<open>s = cs and t = ct' in
+                  lemma \<open>\<not> s < t \<equiv> t \<le> s\<close> for s t :: int by (unfold atomize_eq) auto\<close>;
+            in Thm.transitive th (lin_atom_conv ctxt vs (Thm.rhs_of th)) end
+        | \<^Const_>\<open>Not for \<^Const_>\<open>less_eq \<^Type>\<open>int\<close> for _ _\<close>\<close> =>
+            let
+              val (cs, ct') = Thm.dest_binop (Thm.dest_arg ct);
+              val th =
+                \<^instantiate>\<open>s = cs and t = ct' in
+                  lemma \<open>\<not> s \<le> t \<equiv> t < s\<close> for s t :: int by (unfold atomize_eq) auto\<close>;
+            in Thm.transitive th (lin_atom_conv ctxt vs (Thm.rhs_of th)) end
+        | \<^Const_>\<open>Not for _\<close> => Conv.arg_conv (lin_atom_conv ctxt vs) ct
+        | \<^Const_>\<open>HOL.eq \<^Type>\<open>int\<close> for _ _\<close> =>
+            let val (cs, ct') = Thm.dest_binop ct in
+              lead eq_neg_lemma eq_pos_lemma
+                \<^instantiate>\<open>s = cs and t = ct' in
+                  lemma \<open>s = t \<equiv> 0 = t - s\<close> for s t :: int by (unfold atomize_eq) auto\<close>
+            end
+        | \<^Const_>\<open>less \<^Type>\<open>int\<close> for _ _\<close> =>
+            let val (cs, ct') = Thm.dest_binop ct in
+              lead less_neg_lemma less_pos_lemma
+                \<^instantiate>\<open>s = cs and t = ct' in
+                  lemma \<open>s < t \<equiv> 0 < t - s\<close> for s t :: int by (unfold atomize_eq) auto\<close>
+            end
+        | \<^Const_>\<open>less_eq \<^Type>\<open>int\<close> for _ _\<close> =>
+            let val (cs, ct') = Thm.dest_binop ct in
+              lead le_neg_lemma le_pos_lemma
+                \<^instantiate>\<open>s = cs and t = ct' in
+                  lemma \<open>s \<le> t \<equiv> 0 \<le> t - s\<close> for s t :: int by (unfold atomize_eq) auto\<close>
+            end
+        | t =>
+            provelin ctxt ((HOLogic.eq_const bT) $ t $ lin vs t |> HOLogic.mk_Trueprop)
+              RS eq_reflection)
+      end;
+
 fun cancel_lemma c ck ca cb =
   if c = \<^const_name>\<open>Orderings.less\<close> then
     \<^instantiate>\<open>k = ck and a = ca and b = cb in
@@ -845,7 +1058,7 @@ end;
 fun linearize_conv ctxt vs ct = case Thm.term_of ct of
   Const(\<^const_name>\<open>Rings.dvd\<close>,_)$_$_ =>
   let
-    val th0 = Conv.binop_conv (lint_conv ctxt vs) ct
+    val th0 = Conv.binop_conv (lint_conv vs) ct
     (* the divisor in normal form, as expected by the numeral arithmetic *)
     val th =
       if is_normal_number (Thm.term_of (Thm.dest_arg1 (Thm.rhs_of th0))) then
@@ -876,7 +1089,7 @@ fun linearize_conv ctxt vs ct = case Thm.term_of ct of
       case tt' of
         Const(\<^const_name>\<open>Groups.plus\<close>,_)$(Const(\<^const_name>\<open>Groups.times\<close>,_)$c$_)$_ =>
         let val x = dest_number c
-        in if x < 0 then Conv.fconv_rule (Conv.arg_conv (Conv.arg_conv (lint_conv ctxt vs)))
+        in if x < 0 then Conv.fconv_rule (Conv.arg_conv (Conv.arg_conv (lint_conv vs)))
                                        (Thm.transitive dth (inst' [d'',t'] dvd_uminus'))
         else dth end
       | _ => dth
@@ -892,8 +1105,7 @@ fun linearize_conv ctxt vs ct = case Thm.term_of ct of
         else
           (case negated_atom_conv ct t' of
             SOME th => th
-          | NONE =>
-              provelin ctxt ((HOLogic.eq_const bT)$t$t' |> HOLogic.mk_Trueprop) RS eq_reflection))
+          | NONE => lin_atom_conv ctxt vs ct))
     end
   else
     Thm.reflexive ct;
