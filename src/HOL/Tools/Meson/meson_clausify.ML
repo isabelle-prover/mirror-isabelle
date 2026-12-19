@@ -269,7 +269,7 @@ in
 end
 
 (* the type of a function from the given free variables *)
-fun args_fun_type args T = fold_rev (fn (_, U) => fn T => U --> T) args T
+fun args_fun_type args T = fold_rev (fn (_, U) => fn T => \<^Type>\<open>fun U T\<close>) args T
 
 fun app_frees t args = fold (fn arg => fn t => t $ Free arg) args t
 
@@ -278,7 +278,7 @@ fun skolem_function_exists ctxt args (x, T) body =
   let
     val fT = args_fun_type args T
     (* derived for a predicate variable first, to keep the terms of the derivation small *)
-    val B = (("B", 0), args_fun_type args (T --> \<^Type>\<open>bool\<close>))
+    val B = (("B", 0), args_fun_type args \<^Type>\<open>fun T \<^Type>\<open>bool\<close>\<close>)
     val B_args = app_frees (Var B) args
     val B_x = absfree (x, T) (B_args $ Free (x, T))
     fun all_intr arg th =
