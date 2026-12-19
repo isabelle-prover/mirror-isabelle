@@ -100,6 +100,10 @@ val eval_ss =
     (Simplifier.del_simps @{thms insert_iff bex_triv});
 fun eval_simp_conv ctxt = Simplifier.rewrite (put_simpset eval_ss ctxt);
 
+val int_times_conv = Numeral_Conv.times_neg_conv \<^ctyp>\<open>int\<close>;
+val int_eq_conv = Numeral_Conv.eq_neg_conv \<^ctyp>\<open>int\<close>;
+val int_dvd_conv = Numeral_Conv.dvd_neg_conv \<^ctyp>\<open>int\<close>;
+
 local
 
 val bool_conv =
@@ -128,6 +132,7 @@ fun is_nonneg_number t = (case perhaps_number t of SOME n => n >= 0 | NONE => fa
 fun is_normal_number t =
   (case t of
     \<^Const_>\<open>uminus _ for \<^Const_>\<open>one_class.one _\<close>\<close> => true
+  | \<^Const_>\<open>uminus _ for \<^Const_>\<open>numeral _ for \<^Const_>\<open>Num.One\<close>\<close>\<close> => false
   | \<^Const_>\<open>uminus _ for \<^Const_>\<open>numeral _ for _\<close>\<close> => true
   | \<^Const_>\<open>zero_class.zero _\<close> => true
   | \<^Const_>\<open>one_class.one _\<close> => true
@@ -178,6 +183,16 @@ fun ground_atom_conv ctxt ct =
   | \<^Const_>\<open>less_eq \<^Type>\<open>int\<close> for m n\<close> =>
       if is_normal_number m andalso is_normal_number n then
         let val (cm, cn) = Thm.dest_binop ct in int_le_conv cm cn end
+      else
+        eval_simp_conv ctxt ct
+  | \<^Const_>\<open>HOL.eq \<^Type>\<open>int\<close> for m n\<close> =>
+      if is_normal_number m andalso is_normal_number n then
+        let val (cm, cn) = Thm.dest_binop ct in int_eq_conv cm cn end
+      else
+        eval_simp_conv ctxt ct
+  | \<^Const_>\<open>dvd \<^Type>\<open>int\<close> for d n\<close> =>
+      if is_normal_number d andalso is_normal_number n andalso dest_number d > 0 then
+        let val (cd, cn) = Thm.dest_binop ct in int_dvd_conv cd cn end
       else
         eval_simp_conv ctxt ct
   | _ => eval_simp_conv ctxt ct);
@@ -730,8 +745,6 @@ fun lin_div g \<^Const_>\<open>plus _ for \<^Const_>\<open>times _ for c v\<clos
 fun has_var \<^Const_>\<open>plus _ for _ _\<close> = true
   | has_var \<^Const_>\<open>times _ for _ _\<close> = true
   | has_var _ = false;
-
-val int_times_conv = Numeral_Conv.times_neg_conv \<^ctyp>\<open>int\<close>;
 
 (* g * L' == L for a numeral g and a linear term L' in normal form; the recursion follows the
    summands of L' *)
