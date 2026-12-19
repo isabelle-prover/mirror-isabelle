@@ -20,8 +20,6 @@ sig
   val presimplified_consts : string list
   val presimplify: simp_options -> Proof.context -> thm -> thm
   val make_nnf: simp_options -> Proof.context -> thm -> thm
-  val choice_theorems : theory -> thm list
-  val skolemize_with_choice_theorems : simp_options -> Proof.context -> thm list -> thm -> thm
   val skolemize : simp_options -> Proof.context -> thm -> thm
   val cong_extensionalize_thm : Proof.context -> thm -> thm
   val abs_extensionalize_conv : Proof.context -> conv
@@ -563,19 +561,15 @@ fun make_nnf simp_options ctxt th =
     [] => th |> presimplify simp_options ctxt |> make_nnf1 ctxt
   | _ => raise THM ("make_nnf: premises in argument", 0, [th]));
 
-fun choice_theorems thy =
-  try (Global_Theory.get_thm thy) "Hilbert_Choice.choice" |> the_list
-
 (* Pull existential quantifiers to front. This accomplishes Skolemization for
    clauses that arise from a subgoal. *)
-fun skolemize_with_choice_theorems simp_options ctxt choice_ths =
+fun skolemize simp_options ctxt =
   let
     fun aux th =
       if not (has_conns [\<^const_name>\<open>Ex\<close>] (Thm.prop_of th)) then
         th
       else
-        tryres (th, choice_ths @
-                    [conj_exD1, conj_exD2, disj_exD, disj_exD1, disj_exD2])
+        tryres (th, [@{thm choice}, conj_exD1, conj_exD2, disj_exD, disj_exD1, disj_exD2])
         |> aux
         handle THM ("tryres", _, _) =>
                tryres (th, [conj_forward, disj_forward, all_forward])
@@ -585,11 +579,6 @@ fun skolemize_with_choice_theorems simp_options ctxt choice_ths =
                       rename_bound_vars_RS th ex_forward
                       |> forward_res ctxt aux
   in aux o make_nnf simp_options ctxt end
-
-fun skolemize simp_options ctxt =
-  let val thy = Proof_Context.theory_of ctxt in
-    skolemize_with_choice_theorems simp_options ctxt (choice_theorems thy)
-  end
 
 exception NO_F_PATTERN of unit
 

@@ -144,7 +144,7 @@ fun FOL_SOLVE infer_params th_name type_encs lam_trans clausify_refl ctxt cls0 u
   let
     val thy = Proof_Context.theory_of ctxt
 
-    val new_skolem = Config.get ctxt new_skolem orelse null (Meson.choice_theorems thy)
+    val new_skolem = Config.get ctxt new_skolem
     val do_lams = lam_trans = liftingN ? introduce_lam_wrappers ctxt
     val arg_th_cls_pairs =
       map_index (fn (j, th) =>

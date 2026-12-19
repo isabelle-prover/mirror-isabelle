@@ -512,15 +512,9 @@ fun zap pos ct =
 
 fun ss_only ths ctxt = Simplifier.clear_simpset (put_simpset HOL_basic_ss ctxt) |> Simplifier.add_simps ths
 
-val cheat_choice =
-  \<^prop>\<open>\<forall>x. \<exists>y. Q x y \<Longrightarrow> \<exists>f. \<forall>x. Q x (f x)\<close>
-  |> Logic.varify_global
-  |> Skip_Proof.make_thm \<^theory>
-
 (* Converts an Isabelle theorem into NNF. *)
-fun nnf_axiom simp_options choice_ths new_skolem ax_no th ctxt =
+fun nnf_axiom simp_options new_skolem ax_no th ctxt =
   let
-    val thy = Proof_Context.theory_of ctxt
     val th =
       th |> transform_elim_theorem
          |> zero_var_indexes
@@ -533,15 +527,8 @@ fun nnf_axiom simp_options choice_ths new_skolem ax_no th ctxt =
   in
     if new_skolem then
       let
-        fun skolemize choice_ths =
-          Meson.skolemize_with_choice_theorems simp_options ctxt choice_ths
-          #> simplify (ss_only @{thms all_simps[symmetric]} ctxt)
-        val no_choice = null choice_ths
         val pull_out =
-          if no_choice then
-            simplify (ss_only @{thms all_simps[symmetric] ex_simps[symmetric]} ctxt)
-          else
-            skolemize choice_ths
+          simplify (ss_only @{thms all_simps[symmetric]} ctxt) o Meson.skolemize simp_options ctxt
         val discharger_th = th |> pull_out
         val discharger_th =
           discharger_th |> Meson.has_too_many_clauses ctxt (Thm.concl_of discharger_th)
@@ -549,10 +536,7 @@ fun nnf_axiom simp_options choice_ths new_skolem ax_no th ctxt =
                               #> pull_out)
         val zapped_th =
           discharger_th |> Thm.prop_of |> rename_bound_vars_to_be_zapped ax_no
-          |> (if no_choice then
-                Skip_Proof.make_thm thy #> skolemize [cheat_choice] #> Thm.cprop_of
-              else
-                Thm.cterm_of ctxt)
+          |> Thm.cterm_of ctxt
           |> zap true
         val fixes =
           [] |> Term.add_free_names (Thm.prop_of zapped_th)
@@ -586,11 +570,9 @@ fun nnf_axiom simp_options choice_ths new_skolem ax_no th ctxt =
    with their hypotheses; the second result replaces them in a theorem derived from the clauses. *)
 fun gen_cnf_axiom defer simp_options ctxt0 {new_skolem, combs, refl} ax_no th =
   let
-    val choice_ths = Meson.choice_theorems (Proof_Context.theory_of ctxt0)
-    val (opt, (nnf_th, ctxt1)) =
-      nnf_axiom simp_options choice_ths new_skolem ax_no th ctxt0
+    val (opt, (nnf_th, ctxt1)) = nnf_axiom simp_options new_skolem ax_no th ctxt0
     fun clausify th =
-      if new_skolem orelse null choice_ths then
+      if new_skolem then
         (Meson.make_cnf [] th ctxt1, I)
       else
         let
