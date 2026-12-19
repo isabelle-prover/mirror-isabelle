@@ -8,7 +8,7 @@
 section \<open>MESON Proof Method\<close>
 
 theory Meson
-imports Nat
+imports Hilbert_Choice
 begin
 
 subsection \<open>Negation Normal Form\<close>
@@ -193,6 +193,32 @@ lemmas skolem_COMBK_I = iffD1 [OF skolem_COMBK_iff]
 
 
 subsection \<open>Meson package\<close>
+
+text \<open>
+  Propositions with schematic variables in ML, e.g., for the examples of clauses in
+  \<^file>\<open>Tools/Meson/meson_clausify.ML\<close>. The propositions are read together, in the static
+  context extended by the given variables; the result is a list of terms. For example:
+
+    \<^verbatim>\<open>\<^props_pat>\<open>\<open>R ?u (f p ?u)\<close> and \<open>S (f p ?u) (g p ?u)\<close> for R S :: \<open>nat \<Rightarrow> nat \<Rightarrow> bool\<close> and p\<close>\<close>
+\<close>
+
+setup \<open>
+  ML_Antiquotation.inline_embedded \<^binding>\<open>props_pat\<close>
+    (Args.context -- Scan.lift Parse.embedded_input >> (fn (ctxt, input) =>
+      let
+        val (props, fixes) =
+          Parse.read_embedded ctxt
+            (Keyword.add_minor_keywords ["and", "for", "::"] Keyword.empty_keywords)
+            (Parse.and_list1 Parse.embedded_inner_syntax -- Parse.for_fixes) input
+      in
+        Syntax.read_props
+          (Proof_Context.set_mode Proof_Context.mode_pattern
+            (snd (Proof_Context.add_fixes_cmd fixes ctxt)))
+          props
+        |> ML_Syntax.print_list ML_Syntax.print_term
+        |> ML_Syntax.atomic
+      end))
+\<close>
 
 ML_file \<open>Tools/Meson/meson.ML\<close>
 ML_file \<open>Tools/Meson/meson_clausify.ML\<close>

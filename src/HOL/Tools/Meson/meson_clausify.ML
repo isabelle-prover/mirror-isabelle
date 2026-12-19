@@ -194,7 +194,7 @@ fun old_skolem_theorem_of_def ctxt rhs0 =
       rewrite_goals_tac ctxt @{thms skolem_def [abs_def]}
       THEN resolve_tac ctxt
         [(prem |> rewrite_rule ctxt @{thms skolem_def [abs_def]})
-          RS Global_Theory.get_thm (Proof_Context.theory_of ctxt) "Hilbert_Choice.someI_ex"] 1
+          RS @{thm someI_ex}] 1
   in
     Goal.prove_internal ctxt [ex_tm] conc tacf
     |> forall_intr_list frees
@@ -228,15 +228,13 @@ fun existentials_of prop : existential list =
           let
             val (x', names') = Name.variant x names
             val body_frees = Term.add_frees body []
-            val deps = filter (member (op =) body_frees) (map fst encl)
-            val root =
-              (case find_first (member (op =) deps o fst) encl of
-                SOME (_, root) => root
-              | NONE => index)
+            val encl_deps = filter (member (op =) body_frees o fst) encl
+            val root = (case encl_deps of (_, root) :: _ => root | [] => index)
           in
             add (((x', T), root) :: encl) (subst_bound (Free (x', T), p))
               (names', index + 1,
-               {index = index, var = (x', T), body = body, deps = deps, root = root} :: exs)
+               {index = index, var = (x', T), body = body, deps = map fst encl_deps, root = root}
+                 :: exs)
           end
       | add encl \<^Const_>\<open>All _ for \<open>Abs (x, T, p)\<close>\<close> (names, index, exs) =
           let val (x', names') = Name.variant x names
@@ -247,18 +245,46 @@ fun existentials_of prop : existential list =
       | add _ _ acc = acc
   in rev (#3 (add [] prop (Name.build_context (Term.declare_free_names prop), 0, []))) end
 
+(* examples: variable, dependencies, and root of each existential *)
+local
+  fun summary prop =
+    map (fn {var, deps, root, ...} => (fst var, map fst deps, root)) (existentials_of prop)
+in
+  val _ = \<^assert> (summary \<^prop>\<open>\<forall>x. \<not> P x \<or> Q x\<close> = [])
+  val _ = \<^assert> (summary \<^prop>\<open>\<forall>x. \<not> P x \<or> (\<exists>y. R x y)\<close> = [("y", [], 0)])
+  val _ = \<^assert>
+    (summary \<^prop>\<open>(\<exists>x. P x) \<and> (\<forall>u. \<exists>y. R u y)\<close> = [("x", [], 0), ("y", [], 1)])
+  val _ = \<^assert>
+    (summary \<^prop>\<open>\<forall>u. \<exists>y. R u y \<and> (\<exists>z. S y z)\<close> = [("y", [], 0), ("z", ["y"], 0)])
+  val _ = \<^assert>
+    (summary \<^prop>\<open>\<exists>x. P x \<and> (\<exists>y. R x y \<and> (\<exists>z. S y z))\<close> =
+      [("x", [], 0), ("y", ["x"], 0), ("z", ["y"], 0)])
+  val _ = \<^assert>
+    (summary \<^prop>\<open>(\<exists>x. P x) \<and> (\<forall>u. \<exists>y. R u y \<and> (\<exists>z. S y z))\<close> =
+      [("x", [], 0), ("y", [], 1), ("z", ["y"], 1)])
+  val _ = \<^assert>
+    (summary \<^prop>\<open>\<exists>x. P x \<and> (\<exists>y. Q y)\<close> = [("x", [], 0), ("y", [], 1)])
+  val _ = \<^assert>
+    (summary \<^prop>\<open>\<exists>x. P x \<and> (\<exists>x. Q x)\<close> = [("x", [], 0), ("xa", [], 1)])
+end
+
+(* the type of a function from the given free variables *)
+fun args_fun_type args T = fold_rev (fn (_, U) => fn T => U --> T) args T
+
+fun app_frees t args = fold (fn arg => fn t => t $ Free arg) args t
+
 (* "\<exists>f. \<forall>args. (\<exists>x. body x) \<longrightarrow> body (f args)", where x is not among the args *)
 fun skolem_function_exists ctxt names args (x, T) body =
   let
-    val thy = Proof_Context.theory_of ctxt
-    val fT = map snd args ---> T
+    val fT = args_fun_type args T
     val B_name = fst (Name.variant "B" names)
-    val B_args = list_comb (Free (B_name, map snd args ---> T --> \<^Type>\<open>bool\<close>), map Free args)
+    val B_T = args_fun_type args (T --> \<^Type>\<open>bool\<close>)
+    val B_args = app_frees (Free (B_name, B_T)) args
     val ex = HOLogic.mk_exists (x, T, B_args $ Free (x, T))
     val goal =
       HOLogic.mk_exists (x, fT,
         fold_rev (fn (y, U) => fn t => HOLogic.mk_all (y, U, t)) args
-          (HOLogic.mk_imp (ex, B_args $ list_comb (Free (x, fT), map Free args))))
+          (HOLogic.mk_imp (ex, B_args $ app_frees (Free (x, fT)) args)))
     val witness =
       fold_rev absfree args (HOLogic.choice_const T $ absfree (x, T) (B_args $ Free (x, T)))
     val exI' =
@@ -270,12 +296,11 @@ fun skolem_function_exists ctxt names args (x, T) body =
         resolve_tac ctxt' [exI'] 1 THEN
         REPEAT_DETERM_N (length args) (resolve_tac ctxt' @{thms allI} 1) THEN
         resolve_tac ctxt' @{thms impI} 1 THEN
-        eresolve_tac ctxt' [Global_Theory.get_thm thy "Hilbert_Choice.someI_ex"] 1)
+        eresolve_tac ctxt' @{thms someI_ex} 1)
   in
     lemma
     |> Thm.instantiate (TVars.empty,
-        Vars.make1 (((B_name, 0), map snd args ---> T --> \<^Type>\<open>bool\<close>),
-          Thm.cterm_of ctxt (fold_rev absfree args body)))
+        Vars.make1 (((B_name, 0), B_T), Thm.cterm_of ctxt (fold_rev absfree args body)))
     |> Conv.fconv_rule (Thm.beta_conversion true)
   end
 
@@ -285,12 +310,18 @@ fun tuple_proj k i p =
   else if i = 0 then HOLogic.mk_fst p
   else tuple_proj (k - 1) (i - 1) (HOLogic.mk_snd p)
 
+local
+  val p = Free ("p", HOLogic.mk_tupleT [\<^Type>\<open>nat\<close>, \<^Type>\<open>bool\<close>, \<^Type>\<open>nat\<close>])
+in
+  val _ = \<^assert> (tuple_proj 1 0 p = p)
+  val _ = \<^assert> (tuple_proj 3 1 p = HOLogic.mk_fst (HOLogic.mk_snd p))
+end
+
 (* Skolem theorems for a group of dependent existentials in order of occurrence. The theorems are
    about the components of a fixed tuple p and depend on the hypothesis "Q p"; the second result
    replaces p by "SOME p. Q p" in a theorem and discharges the hypothesis. *)
 fun skolem_theorems_of_group ctxt tuple_name (group : existential list) =
   let
-    val thy = Proof_Context.theory_of ctxt
     val k = length group
 
     (* arguments as in old-style Skolem terms: the Frees of the body, in which each dependency
@@ -300,7 +331,7 @@ fun skolem_theorems_of_group ctxt tuple_name (group : existential list) =
           let
             fun dummy_app dep =
               (Free dep,
-               list_comb (Const ("", dummyT), map Free (the (AList.lookup (op =) argss dep))))
+               app_frees (Const ("", dummyT)) (the (AList.lookup (op =) argss dep)))
           in
             (var, map dest_Free (Misc_Legacy.term_frees (subst_free (map dummy_app deps) body)))
               :: argss
@@ -312,12 +343,11 @@ fun skolem_theorems_of_group ctxt tuple_name (group : existential list) =
     val (fs, names') =
       fold_map (fn ((x, T), args) => fn names =>
           let val (f, names') = Name.variant x names in
-            (Free (f, map snd args ---> T), names')
+            (Free (f, args_fun_type args T), names')
           end)
         argss names
     val apply_funs =
-      subst_free
-        (map2 (fn f => fn (var, args) => (Free var, list_comb (f, map Free args))) fs argss)
+      subst_free (map2 (fn f => fn (var, args) => (Free var, app_frees f args)) fs argss)
 
     (* "(\<And>f. H f \<Longrightarrow> ?R) \<Longrightarrow> ?R" for each function, and "H f" for the fixed one *)
     val elims =
@@ -343,9 +373,6 @@ fun skolem_theorems_of_group ctxt tuple_name (group : existential list) =
           (foldr1 HOLogic.mk_conj (map HOLogic.dest_Trueprop specs)))
     val Q_ct = Thm.cterm_of ctxt Q
     val ex_tuple_ct = Thm.cterm_of ctxt (HOLogic.exists_const tupleT $ Q)
-    val prod_sel_eqs =
-      map (fn name => Global_Theory.get_thm thy name RS @{thm eq_reflection})
-        ["Product_Type.fst_conv", "Product_Type.snd_conv"]
     fun discharge ((elim, spec), f) th =
       Thm.implies_elim
         (infer_instantiate ctxt
@@ -358,7 +385,9 @@ fun skolem_theorems_of_group ctxt tuple_name (group : existential list) =
           resolve_tac ctxt
             [Thm.instantiate' [SOME (Thm.ctyp_of ctxt tupleT)]
               [SOME Q_ct, SOME (Thm.cterm_of ctxt tuple)] @{thm exI}] 1 THEN
-          rewrite_goals_tac ctxt (@{thms skolem_def [abs_def]} @ prod_sel_eqs) THEN
+          rewrite_goals_tac ctxt
+            @{thms skolem_def [abs_def] fst_conv [THEN eq_reflection]
+              snd_conv [THEN eq_reflection]} THEN
           resolve_tac ctxt [foldr1 (fn (th1, th2) => @{thm conjI} OF [th1, th2]) prems] 1)
       |> fold (fn spec => fn th => Thm.implies_elim th (Thm.assume (Thm.cterm_of ctxt spec))) specs
       |> fold_rev discharge (elims ~~ specs ~~ fs)
@@ -366,7 +395,7 @@ fun skolem_theorems_of_group ctxt tuple_name (group : existential list) =
     val chosen =
       Thm.implies_elim
         (Thm.instantiate' [SOME (Thm.ctyp_of ctxt tupleT)] [SOME Q_ct]
-          (Global_Theory.get_thm thy "Hilbert_Choice.someI_ex")
+          @{thm someI_ex}
          |> Conv.fconv_rule (Thm.beta_conversion true))
         ex_tuple
 
@@ -606,5 +635,117 @@ fun cnf_axiom simp_options ctxt0 options ax_no th =
 fun cnf_axiom_deferred simp_options ctxt0 options ax_no th =
   apfst snd (gen_cnf_axiom true simp_options ctxt0 options ax_no th)
   handle THM _ => ([], I)
+
+
+(**** EXAMPLES ****)
+
+local
+  val options = {new_skolem = false, combs = true, refl = true}
+  fun has_placeholder t = exists (String.isPrefix "sko_" o fst) (Term.add_frees t [])
+
+  fun cnf fact =
+    let
+      val ctxt =
+        \<^context>
+        |> Variable.add_fixes_direct (Term.add_free_names (Thm.term_of fact) [])
+        |> Variable.declare_term (Thm.term_of fact)
+    in
+      (fst (cnf_axiom_deferred Meson.simp_options_all_true ctxt options 0 (Thm.assume fact)),
+       snd (cnf_axiom Meson.simp_options_all_true ctxt options 0 (Thm.assume fact)))
+    end
+in
+  (* Does a fact have the given clauses in terms of placeholders for the tuples of Skolem
+     functions, with the given hypotheses that specify the placeholders? *)
+  fun check_cnf fact (clauses, hyps) =
+    let
+      val (deferred, direct) = cnf fact
+      fun choose hyp =
+        let
+          val p = Free (the (find_first (String.isPrefix "sko_" o fst) (Term.add_frees hyp [])))
+        in
+          subst_free
+            [(p, HOLogic.choice_const (fastype_of p) $ lambda p (HOLogic.dest_Trueprop hyp))]
+        end
+      fun eq_props (ts, us) =
+        eq_list (op aconv) (map Envir.eta_contract ts, map Envir.eta_contract us)
+    in
+      eq_props (map Thm.prop_of deferred, clauses) andalso
+      eq_props (filter has_placeholder (distinct (op aconv) (maps Thm.hyps_of deferred)), hyps)
+      andalso eq_props (map Thm.prop_of direct, map (fold choose hyps) clauses)
+    end
+
+  fun check_cnf_without_placeholders fact =
+    let val (deferred, direct) = cnf fact
+    in
+      eq_list Thm.eq_thm_prop (deferred, direct) andalso
+      not (exists has_placeholder (maps Thm.hyps_of deferred))
+    end
+end
+
+val _ = \<^assert>
+  (check_cnf \<^cprop>\<open>\<forall>x::nat. P x \<longrightarrow> Q x\<close>
+    (\<^props_pat>\<open>\<open>\<not> P ?x \<or> Q ?x\<close> for P Q :: \<open>nat \<Rightarrow> bool\<close>\<close>, []))
+
+(* an existential without dependencies has a Skolem term of its own, whose arguments are the
+   free variables of its body *)
+val _ = \<^assert>
+  (check_cnf \<^cprop>\<open>\<forall>x::nat. P x \<longrightarrow> (\<exists>y::nat. R x y)\<close>
+    (\<^props_pat>\<open>\<open>\<not> P ?x \<or> R ?x (skolem (\<lambda>R x. SOME y. R x y) R ?x)\<close> for
+        P :: \<open>nat \<Rightarrow> bool\<close> and R :: \<open>nat \<Rightarrow> nat \<Rightarrow> bool\<close>\<close>,
+     []))
+
+val _ = \<^assert>
+  (check_cnf \<^cprop>\<open>(\<exists>x::nat. P x) \<and> (\<forall>u::nat. \<exists>y::nat. R u y)\<close>
+    (\<^props_pat>\<open>\<open>P (skolem Eps P)\<close> and \<open>R ?u (skolem (\<lambda>R u. SOME y. R u y) R ?u)\<close> for
+        P :: \<open>nat \<Rightarrow> bool\<close> and R :: \<open>nat \<Rightarrow> nat \<Rightarrow> bool\<close>\<close>,
+     []))
+
+(* the Skolem functions for y and z are the components of the pair sko_0_0: fact 0, group of
+   existential 0; the last proposition is the hypothesis *)
+val _ = \<^assert>
+  (check_cnf \<^cprop>\<open>\<forall>u::nat. \<exists>y::nat. R u y \<and> (\<exists>z::nat. S y z)\<close>
+    (chop 2
+      \<^props_pat>\<open>\<open>R ?u (skolem (fst sko_0_0) R S ?u)\<close> and
+        \<open>S (skolem (fst sko_0_0) R S ?u) (skolem (snd sko_0_0) R S ?u)\<close> and
+        \<open>(\<forall>R S u. (\<exists>y. R u y \<and> (\<exists>z. S y z)) \<longrightarrow>
+            R u (skolem (fst sko_0_0) R S u) \<and> (\<exists>z. S (skolem (fst sko_0_0) R S u) z)) \<and>
+          (\<forall>R S u. (\<exists>z. S (skolem (fst sko_0_0) R S u) z) \<longrightarrow>
+            S (skolem (fst sko_0_0) R S u) (skolem (snd sko_0_0) R S u))\<close> for
+        R S :: \<open>nat \<Rightarrow> nat \<Rightarrow> bool\<close> and sko_0_0\<close>))
+
+(* z depends on y, and y on x: one group *)
+val _ = \<^assert>
+  (check_cnf \<^cprop>\<open>\<exists>x::nat. P x \<and> (\<exists>y::nat. R x y \<and> (\<exists>z::nat. S y z))\<close>
+    (chop 3
+      \<^props_pat>\<open>\<open>P (skolem (fst sko_0_0) P R S)\<close> and
+        \<open>R (skolem (fst sko_0_0) P R S) (skolem (fst (snd sko_0_0)) P R S)\<close> and
+        \<open>S (skolem (fst (snd sko_0_0)) P R S) (skolem (snd (snd sko_0_0)) P R S)\<close> and
+        \<open>(\<forall>P R S. (\<exists>x. P x \<and> (\<exists>y. R x y \<and> (\<exists>z. S y z))) \<longrightarrow>
+            P (skolem (fst sko_0_0) P R S) \<and>
+            (\<exists>y. R (skolem (fst sko_0_0) P R S) y \<and> (\<exists>z. S y z))) \<and>
+          (\<forall>P R S. (\<exists>y. R (skolem (fst sko_0_0) P R S) y \<and> (\<exists>z. S y z)) \<longrightarrow>
+            R (skolem (fst sko_0_0) P R S) (skolem (fst (snd sko_0_0)) P R S) \<and>
+            (\<exists>z. S (skolem (fst (snd sko_0_0)) P R S) z)) \<and>
+          (\<forall>P R S. (\<exists>z. S (skolem (fst (snd sko_0_0)) P R S) z) \<longrightarrow>
+            S (skolem (fst (snd sko_0_0)) P R S) (skolem (snd (snd sko_0_0)) P R S))\<close> for
+        P :: \<open>nat \<Rightarrow> bool\<close> and R S :: \<open>nat \<Rightarrow> nat \<Rightarrow> bool\<close> and sko_0_0\<close>))
+
+(* x keeps its own Skolem term; y and z form the group of existential 1 *)
+val _ = \<^assert>
+  (check_cnf \<^cprop>\<open>(\<exists>x::nat. P x) \<and> (\<forall>u::nat. \<exists>y::nat. R u y \<and> (\<exists>z::nat. S y z))\<close>
+    (chop 3
+      \<^props_pat>\<open>\<open>P (skolem Eps P)\<close> and
+        \<open>R ?u (skolem (fst sko_0_1) R S ?u)\<close> and
+        \<open>S (skolem (fst sko_0_1) R S ?u) (skolem (snd sko_0_1) R S ?u)\<close> and
+        \<open>(\<forall>R S u. (\<exists>y. R u y \<and> (\<exists>z. S y z)) \<longrightarrow>
+            R u (skolem (fst sko_0_1) R S u) \<and> (\<exists>z. S (skolem (fst sko_0_1) R S u) z)) \<and>
+          (\<forall>R S u. (\<exists>z. S (skolem (fst sko_0_1) R S u) z) \<longrightarrow>
+            S (skolem (fst sko_0_1) R S u) (skolem (snd sko_0_1) R S u))\<close> for
+        P :: \<open>nat \<Rightarrow> bool\<close> and R S :: \<open>nat \<Rightarrow> nat \<Rightarrow> bool\<close> and sko_0_1\<close>))
+
+(* a fact with type variables may be used at several types: no placeholder is kept *)
+val _ = \<^assert>
+  (check_cnf_without_placeholders
+    \<^cprop>\<open>\<forall>u::'a. \<exists>y::'a. R u y \<and> (\<exists>z::'a. S y z)\<close>)
 
 end;
