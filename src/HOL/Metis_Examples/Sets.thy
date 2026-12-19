@@ -11,8 +11,6 @@ theory Sets
 imports Main
 begin
 
-declare [[metis_new_skolem]]
-
 lemma "\<exists>x X. \<forall>y. \<exists>z Z. (~P(y,y) | P(x,x) | ~S(z,x)) &
                (S(x,y) | ~S(y,z) | Q(Z,Z))  &
                (Q(X,y) | ~Q(y,Z) | S(X,X))"
