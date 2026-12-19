@@ -7,17 +7,13 @@ Transformation of HOL theorems into CNF forms.
 
 signature MESON_CLAUSIFY =
 sig
-  type clause_options = {new_skolem : bool, combs : bool, refl : bool}
-  val new_skolem_var_prefix : string
-  val new_nonskolem_var_prefix : string
-  val is_zapped_var_name : string -> bool
+  type clause_options = {combs : bool, refl : bool}
   val is_quasi_lambda_free : term -> bool
   val introduce_combinators_in_cterm : Proof.context -> cterm -> thm
   val introduce_combinators_in_theorem : Proof.context -> thm -> thm
-  val cluster_of_zapped_var_name : string -> (int * (int * int)) * bool
   val ss_only : thm list -> Proof.context -> Proof.context
   val cnf_axiom : Meson.simp_options -> Proof.context -> clause_options -> int -> thm
-    -> (thm * term) option * thm list
+    -> thm list
   val cnf_axiom_deferred : Meson.simp_options -> Proof.context -> clause_options -> int -> thm
     -> thm list * (thm -> thm)
 end;
@@ -25,15 +21,7 @@ end;
 structure Meson_Clausify : MESON_CLAUSIFY =
 struct
 
-type clause_options = {new_skolem : bool, combs : bool, refl : bool}
-
-(* the extra "Meson" helps prevent clashes (FIXME) *)
-val new_skolem_var_prefix = "MesonSK"
-val new_nonskolem_var_prefix = "MesonV"
-
-fun is_zapped_var_name s =
-  exists (fn prefix => String.isPrefix prefix s)
-         [new_skolem_var_prefix, new_nonskolem_var_prefix]
+type clause_options = {combs : bool, refl : bool}
 
 (**** Transformation of Elimination Rules into First-Order Formulas****)
 
@@ -449,179 +437,57 @@ fun to_definitional_cnf_with_quantifiers ctxt th =
     val eqth = eqth RS @{thm TruepropI}
   in Thm.equal_elim eqth th end
 
-fun zapped_var_name ((ax_no, cluster_no), skolem) index_no s =
-  (if skolem then new_skolem_var_prefix else new_nonskolem_var_prefix) ^
-  "_" ^ string_of_int ax_no ^ "_" ^ string_of_int cluster_no ^ "_" ^
-  string_of_int index_no ^ "_" ^ Name.desymbolize (SOME false) s
-
-fun cluster_of_zapped_var_name s =
-  let val get_int = the o Int.fromString o nth (space_explode "_" s) in
-    ((get_int 1, (get_int 2, get_int 3)),
-     String.isPrefix new_skolem_var_prefix s)
-  end
-
-fun rename_bound_vars_to_be_zapped ax_no =
-  let
-    fun aux (cluster as (cluster_no, cluster_skolem)) index_no pos t =
-      case t of
-        (t1 as Const (s, _)) $ Abs (s', T, t') =>
-        if s = \<^const_name>\<open>Pure.all\<close> orelse s = \<^const_name>\<open>All\<close> orelse
-           s = \<^const_name>\<open>Ex\<close> then
-          let
-            val skolem = (pos = (s = \<^const_name>\<open>Ex\<close>))
-            val (cluster, index_no) =
-              if skolem = cluster_skolem then (cluster, index_no)
-              else ((cluster_no ||> cluster_skolem ? Integer.add 1, skolem), 0)
-            val s' = zapped_var_name cluster index_no s'
-          in t1 $ Abs (s', T, aux cluster (index_no + 1) pos t') end
-        else
-          t
-      | (t1 as Const (s, _)) $ t2 $ t3 =>
-        if s = \<^const_name>\<open>Pure.imp\<close> orelse s = \<^const_name>\<open>HOL.implies\<close> then
-          t1 $ aux cluster index_no (not pos) t2 $ aux cluster index_no pos t3
-        else if s = \<^const_name>\<open>HOL.conj\<close> orelse
-                s = \<^const_name>\<open>HOL.disj\<close> then
-          t1 $ aux cluster index_no pos t2 $ aux cluster index_no pos t3
-        else
-          t
-      | (t1 as Const (s, _)) $ t2 =>
-        if s = \<^const_name>\<open>Trueprop\<close> then
-          t1 $ aux cluster index_no pos t2
-        else if s = \<^const_name>\<open>Not\<close> then
-          t1 $ aux cluster index_no (not pos) t2
-        else
-          t
-      | _ => t
-  in aux ((ax_no, 0), true) 0 true end
-
-fun zap pos ct =
-  ct
-  |> (case Thm.term_of ct of
-        Const (s, _) $ Abs _ =>
-        if s = \<^const_name>\<open>Pure.all\<close> orelse s = \<^const_name>\<open>All\<close> orelse
-           s = \<^const_name>\<open>Ex\<close> then
-          Thm.dest_comb #> snd #> Thm.dest_abs_global #> snd #> zap pos
-        else
-          Conv.all_conv
-      | Const (s, _) $ _ $ _ =>
-        if s = \<^const_name>\<open>Pure.imp\<close> orelse s = \<^const_name>\<open>implies\<close> then
-          Conv.combination_conv (Conv.arg_conv (zap (not pos))) (zap pos)
-        else if s = \<^const_name>\<open>conj\<close> orelse s = \<^const_name>\<open>disj\<close> then
-          Conv.combination_conv (Conv.arg_conv (zap pos)) (zap pos)
-        else
-          Conv.all_conv
-      | Const (s, _) $ _ =>
-        if s = \<^const_name>\<open>Trueprop\<close> then Conv.arg_conv (zap pos)
-        else if s = \<^const_name>\<open>Not\<close> then Conv.arg_conv (zap (not pos))
-        else Conv.all_conv
-      | _ => Conv.all_conv)
-
 fun ss_only ths ctxt = Simplifier.clear_simpset (put_simpset HOL_basic_ss ctxt) |> Simplifier.add_simps ths
 
 (* Converts an Isabelle theorem into NNF. *)
-fun nnf_axiom simp_options new_skolem ax_no th ctxt =
+fun nnf_axiom simp_options th ctxt =
   let
-    val th =
-      th |> transform_elim_theorem
-         |> zero_var_indexes
-         |> new_skolem ? Thm.forall_intr_vars
-    val (th, ctxt) = Variable.import true [th] ctxt |>> snd |>> the_single
-    val th = th |> Conv.fconv_rule (Object_Logic.atomize ctxt)
-                |> Meson.cong_extensionalize_thm ctxt
-                |> Meson.abs_extensionalize_thm ctxt
-                |> Meson.make_nnf simp_options ctxt
+    val (th, ctxt) =
+      Variable.import true [zero_var_indexes (transform_elim_theorem th)] ctxt
+      |>> snd |>> the_single
+    val nnf_th =
+      th |> Conv.fconv_rule (Object_Logic.atomize ctxt)
+         |> Meson.cong_extensionalize_thm ctxt
+         |> Meson.abs_extensionalize_thm ctxt
+         |> Meson.make_nnf simp_options ctxt
   in
-    if new_skolem then
-      let
-        val pull_out =
-          simplify (ss_only @{thms all_simps[symmetric]} ctxt) o Meson.skolemize simp_options ctxt
-        val discharger_th = th |> pull_out
-        val discharger_th =
-          discharger_th |> Meson.has_too_many_clauses ctxt (Thm.concl_of discharger_th)
-                           ? (to_definitional_cnf_with_quantifiers ctxt
-                              #> pull_out)
-        val zapped_th =
-          discharger_th |> Thm.prop_of |> rename_bound_vars_to_be_zapped ax_no
-          |> Thm.cterm_of ctxt
-          |> zap true
-        val fixes =
-          [] |> Term.add_free_names (Thm.prop_of zapped_th)
-             |> filter is_zapped_var_name
-        val ctxt' = ctxt |> Variable.add_fixes_direct fixes
-        val fully_skolemized_t =
-          zapped_th |> singleton (Variable.export ctxt' ctxt)
-                    |> Thm.cprop_of |> Thm.dest_equals |> snd |> Thm.term_of
-      in
-        if exists_subterm (fn Var ((s, _), _) =>
-                              String.isPrefix new_skolem_var_prefix s
-                            | _ => false) fully_skolemized_t then
-          let
-            val (fully_skolemized_ct, ctxt) =
-              yield_singleton (Variable.import_terms true) fully_skolemized_t ctxt
-              |>> Thm.cterm_of ctxt
-          in
-            (SOME (discharger_th, fully_skolemized_ct),
-             (Thm.assume fully_skolemized_ct, ctxt))
-          end
-       else
-         (NONE, (th, ctxt))
-      end
-    else
-      (NONE, (th |> Meson.has_too_many_clauses ctxt (Thm.concl_of th)
-                    ? to_definitional_cnf_with_quantifiers ctxt, ctxt))
+    (nnf_th |> Meson.has_too_many_clauses ctxt (Thm.concl_of nnf_th)
+               ? to_definitional_cnf_with_quantifiers ctxt,
+     ctxt)
   end
 
-(* Convert a theorem to CNF, with additional premises due to skolemization. With "defer", the
-   clauses of a theorem without type variables keep the placeholders of Skolem functions together
-   with their hypotheses; the second result replaces them in a theorem derived from the clauses. *)
-fun gen_cnf_axiom defer simp_options ctxt0 {new_skolem, combs, refl} ax_no th =
+(* Convert a theorem to CNF. With "defer", the clauses of a theorem without type variables keep
+   the placeholders of Skolem functions together with their hypotheses; the second result
+   replaces them in a theorem derived from the clauses. *)
+fun gen_cnf_axiom defer simp_options ctxt0 {combs, refl} ax_no th =
   let
-    val (opt, (nnf_th, ctxt1)) = nnf_axiom simp_options new_skolem ax_no th ctxt0
-    fun clausify th =
-      if new_skolem then
-        (Meson.make_cnf [] th ctxt1, I)
-      else
-        let
-          val (skolem_ths, finish) = skolem_theorems ctxt1 ax_no th
-          val hyps = maps Thm.hyps_of skolem_ths
-          val defer' =
-            defer andalso not (null hyps) andalso null (Term.add_tfrees (Thm.prop_of th) [])
-          val (cnf_ths, ctxt2) =
-            ctxt1
-            (* fixed placeholders do not prevent the generalization of types later *)
-            |> not defer' ? Variable.add_fixes_direct (fold Term.add_free_names hyps [])
-            |> fold Variable.declare_term hyps
-            |> Meson.make_cnf skolem_ths th
-        in
-          if defer' then
-            ((cnf_ths, ctxt2), finish)
-          else
-            ((map finish cnf_ths, ctxt2), I)
-        end
-    val ((cnf_ths, ctxt2), finish) = clausify nnf_th
-    fun intr_imp ct th =
-      \<^instantiate>\<open>i = \<open>Thm.cterm_of ctxt2 (HOLogic.mk_nat ax_no)\<close> in
-        lemma (schematic) \<open>skolem (COMBK P i) \<Longrightarrow> P\<close> for i :: nat
-          by (rule iffD2 [OF skolem_COMBK_iff])\<close>
-      RS Thm.implies_intr ct th
+    val (nnf_th, ctxt1) = nnf_axiom simp_options th ctxt0
+    val (skolem_ths, finish) = skolem_theorems ctxt1 ax_no nnf_th
+    val hyps = maps Thm.hyps_of skolem_ths
+    val defer' =
+      defer andalso not (null hyps) andalso null (Term.add_tfrees (Thm.prop_of nnf_th) [])
+    val (cnf_ths, ctxt2) =
+      ctxt1
+      (* fixed placeholders do not prevent the generalization of types later *)
+      |> not defer' ? Variable.add_fixes_direct (fold Term.add_free_names hyps [])
+      |> fold Variable.declare_term hyps
+      |> Meson.make_cnf skolem_ths nnf_th
   in
-    ((opt |> Option.map (I #>> singleton (Variable.export ctxt2 ctxt0)
-                        ##> (Thm.term_of #> HOLogic.dest_Trueprop
-                             #> singleton (Variable.export_terms ctxt2 ctxt0))),
-      cnf_ths |> map (combs ? introduce_combinators_in_theorem ctxt2
-                      #> (case opt of SOME (_, ct) => intr_imp ct | NONE => I))
-              |> Variable.export ctxt2 ctxt0
-              |> Meson.finish_cnf refl
-              |> map (Thm.close_derivation \<^here>)),
-     finish)
+    (cnf_ths
+     |> not defer' ? map finish
+     |> combs ? map (introduce_combinators_in_theorem ctxt2)
+     |> Variable.export ctxt2 ctxt0
+     |> Meson.finish_cnf refl
+     |> map (Thm.close_derivation \<^here>),
+     if defer' then finish else I)
   end
 
 fun cnf_axiom simp_options ctxt0 options ax_no th =
   fst (gen_cnf_axiom false simp_options ctxt0 options ax_no th)
-  handle THM _ => (NONE, [])
+  handle THM _ => []
 
 fun cnf_axiom_deferred simp_options ctxt0 options ax_no th =
-  apfst snd (gen_cnf_axiom true simp_options ctxt0 options ax_no th)
+  gen_cnf_axiom true simp_options ctxt0 options ax_no th
   handle THM _ => ([], I)
 
 
@@ -637,27 +503,12 @@ fun context_of fact =
 (*** NNF ***)
 
 local
-  fun nnf new_skolem ctxt th = nnf_axiom Meson.simp_options_all_true new_skolem 0 th ctxt
+  fun nnf ctxt th =
+    Thm.prop_of (fst (nnf_axiom Meson.simp_options_all_true th ctxt))
 
-  (* Does a theorem have the given negation normal form, where existentials are kept? *)
-  fun check_nnf_thm th prop =
-    (case nnf false \<^context> th of
-      (NONE, (nnf_th, _)) => Thm.prop_of nnf_th aconv prop
-    | _ => false)
+  fun check_nnf_thm th prop = nnf \<^context> th aconv prop
 
-  fun check_nnf fact prop =
-    (case nnf false (context_of fact) (Thm.assume fact) of
-      (NONE, (nnf_th, _)) => Thm.prop_of nnf_th aconv prop
-    | _ => false)
-
-  (* Does a fact have the given prenex normal form with all existentials in front, and the
-     given matrix for the new Skolemization? *)
-  fun check_nnf_new_skolem fact (prenex, matrix) =
-    (case nnf true (context_of fact) (Thm.assume fact) of
-      (SOME (prenex_th, matrix_ct), (nnf_th, _)) =>
-        Thm.prop_of prenex_th aconv prenex andalso Thm.term_of matrix_ct aconv matrix andalso
-        Thm.prop_of nnf_th aconv matrix
-    | _ => false)
+  fun check_nnf fact prop = nnf (context_of fact) (Thm.assume fact) aconv prop
 in
   val _ = \<^assert>
     (check_nnf \<^cprop>\<open>\<forall>x::nat. P x \<longrightarrow> Q x\<close>
@@ -686,25 +537,20 @@ in
   val _ = \<^assert>
     (check_nnf_thm @{thm exE}
       \<^prop>\<open>(\<forall>x::'a. \<not> P x) \<or> (\<exists>x::'a. P x)\<close>)
-
-  val _ = \<^assert>
-    (check_nnf_new_skolem \<^cprop>\<open>\<forall>x::nat. P x \<longrightarrow> (\<exists>y::nat. R x y)\<close>
-      (\<^prop>\<open>\<exists>y. \<forall>x::nat. \<not> P x \<or> R x (y x :: nat)\<close>,
-       \<^prop>\<open>\<not> P (MesonV_0_1_0_x :: nat) \<or> R MesonV_0_1_0_x (MesonSK_0_0_0_y MesonV_0_1_0_x :: nat)\<close>))
 end
 
 
 (*** CNF ***)
 
 local
-  val options = {new_skolem = false, combs = true, refl = true}
+  val options = {combs = true, refl = true}
   fun has_placeholder t = exists (String.isPrefix "sko_" o fst) (Term.add_frees t [])
 
   fun cnf fact =
     let val ctxt = context_of fact
     in
       (fst (cnf_axiom_deferred Meson.simp_options_all_true ctxt options 0 (Thm.assume fact)),
-       snd (cnf_axiom Meson.simp_options_all_true ctxt options 0 (Thm.assume fact)))
+       cnf_axiom Meson.simp_options_all_true ctxt options 0 (Thm.assume fact))
     end
 
   (* Does a fact have the given clauses in terms of placeholders for the tuples of Skolem

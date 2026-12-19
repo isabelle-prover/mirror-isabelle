@@ -404,7 +404,7 @@ fun term_of_atp_fo ctxt textual sym_tab =
         else
           (case unprefix_and_unascii const_prefix s of
             SOME s' =>
-            let val ((s', s''), mangled_us) = s' |> unmangled_const |>> `invert_const in
+            let val (s', mangled_us) = s' |> unmangled_const |>> invert_const in
               if s' = type_tag_name then
                 (case mangled_us @ us of
                   [typ_u, term_u] => do_term extra_ts (SOME (typ_of_atp_term ctxt typ_u)) term_u
@@ -421,7 +421,6 @@ fun term_of_atp_fo ctxt textual sym_tab =
                 \<^Const>\<open>True\<close> (* ignore type predicates *)
               else
                 let
-                  val new_skolem = String.isPrefix new_skolem_const_prefix s''
                   val num_ty_args = length us - the_default 0 (Symtab.lookup sym_tab s)
                   val (type_us, term_us) = chop num_ty_args us |>> append mangled_us
                   val term_ts = map (do_term [] NONE) term_us
@@ -429,20 +428,15 @@ fun term_of_atp_fo ctxt textual sym_tab =
                   val Ts = map (typ_of_atp_type ctxt) tys @ map (typ_of_atp_term ctxt) type_us
                   val T =
                     (if not (null Ts) andalso robust_const_num_type_args thy s' = length Ts then
-                       if new_skolem then SOME (Type_Infer.paramify_vars (tl Ts ---> hd Ts))
-                       else if textual then try (Sign.const_instance thy) (s', Ts)
-                       else NONE
+                       if textual then try (Sign.const_instance thy) (s', Ts) else NONE
                      else
                        NONE)
                     |> (fn SOME T => T
                          | NONE =>
                            map slack_fastype_of term_ts --->
                            the_default (Type_Infer.anyT \<^sort>\<open>type\<close>) opt_T)
-                  val t =
-                    if new_skolem then Var ((new_skolem_var_name_of_const s'', var_index), T)
-                    else Const (unproxify_const s', T)
                 in
-                  list_comb (t, term_ts @ extra_ts)
+                  list_comb (Const (unproxify_const s', T), term_ts @ extra_ts)
                 end
             end
           | NONE => (* a free or schematic variable *)
