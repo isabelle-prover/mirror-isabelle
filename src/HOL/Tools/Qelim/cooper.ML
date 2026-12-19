@@ -104,6 +104,7 @@ fun eval_simp_conv ctxt = Simplifier.rewrite (put_simpset eval_ss ctxt);
 val int_times_conv = Numeral_Conv.times_neg_conv \<^ctyp>\<open>int\<close>;
 val int_eq_conv = Numeral_Conv.eq_neg_conv \<^ctyp>\<open>int\<close>;
 val int_dvd_conv = Numeral_Conv.dvd_neg_conv \<^ctyp>\<open>int\<close>;
+val int_less_conv = Numeral_Conv.less_neg_conv \<^ctyp>\<open>int\<close>;
 
 (* numerals in the normal form of Numeral_Conv: 0, 1, numeral n, - 1 and - numeral n *)
 fun is_normal_number t =
@@ -135,7 +136,6 @@ val bool_conv =
   |> Conv.try_conv;
 
 val int_le_conv = Numeral_Conv.le_neg_conv \<^ctyp>\<open>int\<close>;
-val int_less_conv = Numeral_Conv.less_neg_conv \<^ctyp>\<open>int\<close>;
 val int_plus_conv = Numeral_Conv.plus_neg_conv \<^ctyp>\<open>int\<close>;
 val int_plus1_conv = Numeral_Conv.plus1_conv \<^ctyp>\<open>int\<close>;
 
@@ -1007,6 +1007,10 @@ fun subst_eq_conv ct =
       end;
   in Option.map subst_eq (find_eq_conjunct x I p) end;
 
+(* P from P == True *)
+fun true_elim th =
+  Thm.equal_elim (Drule.arg_cong_rule \<^cterm>\<open>Trueprop\<close> (Thm.symmetric th)) @{thm TrueI};
+
 fun cooper_conv ctxt vs ct =
 let
 
@@ -1030,13 +1034,7 @@ let
  val (b0,a0,ds) = h p ([],[],[])
  val d = Integer.lcms ds
  val cd = Numeral.mk_cnumber \<^ctyp>\<open>int\<close> d
- fun divprop x =
-   let
-    val th =
-     Simplifier.rewrite (put_simpset lin_ss ctxt)
-      (HOLogic.mk_judgment
-           (Thm.apply (Thm.apply dvdc (Numeral.mk_cnumber \<^ctyp>\<open>int\<close> x)) cd))
-   in Thm.equal_elim (Thm.symmetric th) TrueI end;
+ fun divprop x = true_elim (int_dvd_conv (Numeral.mk_cnumber \<^ctyp>\<open>int\<close> x) cd);
  val dvd =
    let val tab = fold (fn d => Inttab.update (d, divprop d)) ds Inttab.empty in
      fn ct => the (Inttab.lookup tab (Thm.term_of ct |> dest_number))
@@ -1044,11 +1042,7 @@ let
         (writeln ("dvd: Theorems-Table contains no entry for" ^
             Syntax.string_of_term ctxt (Thm.term_of ct)); raise Option.Option)
    end
- val dp =
-   let val th = Simplifier.rewrite (put_simpset lin_ss ctxt)
-      (HOLogic.mk_judgment
-           (Thm.apply (Thm.apply \<^cterm>\<open>(<) :: int => _\<close> \<^cterm>\<open>0::int\<close>) cd))
-   in Thm.equal_elim (Thm.symmetric th) TrueI end;
+ val dp = true_elim (int_less_conv \<^cterm>\<open>0::int\<close> cd);
     (* A and B set *)
    local
      val insI1 = Thm.instantiate' [SOME \<^ctyp>\<open>int\<close>] [] @{thm "insertI1"}
