@@ -569,6 +569,68 @@ fun is_intrel (b$_$_) = is_intrel_type (fastype_of b)
   | is_intrel (\<^term>\<open>Not\<close>$(b$_$_)) = is_intrel_type (fastype_of b)
   | is_intrel _ = false;
 
+fun neg_numeral_conv ct =
+  (case Thm.term_of ct of
+    \<^Const_>\<open>uminus _ for \<^Const_>\<open>uminus _ for _\<close>\<close> =>
+      let val cn = Thm.dest_arg (Thm.dest_arg ct) in
+        \<^instantiate>\<open>n = cn in lemma \<open>- (- n) \<equiv> n\<close> for n :: int by simp\<close>
+      end
+  | \<^Const_>\<open>uminus _ for \<^Const_>\<open>zero_class.zero _\<close>\<close> => @{lemma \<open>- 0 \<equiv> (0::int)\<close> by simp}
+  | _ => Thm.reflexive ct);
+
+(* negation of a linear term in normal form, as computed by lint: - (c * v + r) == c' * v + r'
+   with the numeral c' and the linear term r' in normal form; the recursion follows the summands *)
+fun neg_linear_conv ct =
+  (case Thm.term_of ct of
+    \<^Const_>\<open>uminus _ for \<^Const_>\<open>plus _ for \<^Const_>\<open>times _ for _ _\<close> _\<close>\<close> =>
+      let
+        val (ccv, cr) = Thm.dest_binop (Thm.dest_arg ct);
+        val (cc, cv) = Thm.dest_binop ccv;
+        val th =
+          \<^instantiate>\<open>c = cc and v = cv and r = cr in
+            lemma \<open>- (c * v + r) \<equiv> - c * v + - r\<close> for c v r :: int by simp\<close>;
+      in
+        Thm.transitive th
+          ((Conv.arg1_conv (Conv.arg1_conv neg_numeral_conv) then_conv
+            Conv.arg_conv neg_linear_conv) (Thm.rhs_of th))
+      end
+  | _ => neg_numeral_conv ct);
+
+(* SOME (~ A == t') for an order atom A in normal form and the normal form t' of ~ A computed by
+   lin, with dedicated lemmas; NONE if they do not yield t' *)
+
+fun negated_atom_conv ct t' =
+  let
+    fun check th = if Thm.term_of (Thm.rhs_of th) aconv t' then SOME th else NONE;
+    fun is_zero cs = (case Thm.term_of cs of \<^Const_>\<open>zero_class.zero _\<close> => true | _ => false);
+    fun neg_rhs th = Conv.fconv_rule (Conv.arg_conv (Conv.arg_conv neg_linear_conv)) th;
+  in
+    (case Thm.term_of ct of
+      \<^Const_>\<open>Not for \<^Const_>\<open>less \<^Type>\<open>int\<close> for _ _\<close>\<close> =>
+        let val (cs, cu) = Thm.dest_binop (Thm.dest_arg ct) in
+          if is_zero cs then
+            check (neg_rhs
+              \<^instantiate>\<open>u = cu in
+                lemma \<open>\<not> 0 < u \<equiv> 0 \<le> - u\<close> for u :: int by (unfold atomize_eq) auto\<close>)
+          else
+            check
+              \<^instantiate>\<open>s = cs and u = cu in
+                lemma \<open>\<not> s < u \<equiv> u \<le> s\<close> for s u :: int by (unfold atomize_eq) auto\<close>
+        end
+    | \<^Const_>\<open>Not for \<^Const_>\<open>less_eq \<^Type>\<open>int\<close> for _ _\<close>\<close> =>
+        let val (cs, cu) = Thm.dest_binop (Thm.dest_arg ct) in
+          if is_zero cs then
+            check (neg_rhs
+              \<^instantiate>\<open>u = cu in
+                lemma \<open>\<not> 0 \<le> u \<equiv> 0 < - u\<close> for u :: int by (unfold atomize_eq) auto\<close>)
+          else
+            check
+              \<^instantiate>\<open>s = cs and u = cu in
+                lemma \<open>\<not> s \<le> u \<equiv> u < s\<close> for s u :: int by (unfold atomize_eq) auto\<close>
+        end
+    | _ => NONE)
+  end;
+
 fun linearize_conv ctxt vs ct = case Thm.term_of ct of
   Const(\<^const_name>\<open>Rings.dvd\<close>,_)$_$_ =>
   let
@@ -609,7 +671,10 @@ fun linearize_conv ctxt vs ct = case Thm.term_of ct of
       if t' aconv t then
         Thm.reflexive ct
       else
-        provelin ctxt ((HOLogic.eq_const bT)$t$t' |> HOLogic.mk_Trueprop) RS eq_reflection
+        (case negated_atom_conv ct t' of
+          SOME th => th
+        | NONE =>
+            provelin ctxt ((HOLogic.eq_const bT)$t$t' |> HOLogic.mk_Trueprop) RS eq_reflection)
     end
   else
     Thm.reflexive ct;
