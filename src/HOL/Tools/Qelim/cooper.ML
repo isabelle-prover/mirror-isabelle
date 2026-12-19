@@ -77,7 +77,8 @@ val FWD = Drule.implies_elim_list;
 val true_tm = \<^cterm>\<open>True\<close>;
 val false_tm = \<^cterm>\<open>False\<close>;
 val presburger_ss = (*TODO: avoid arbitrary starting point for simpset*)
-  \<^context> |> Simplifier.add_simps @{thms zdvd1_eq} |> Simplifier.simpset_of
+  \<^context> |> Simplifier.add_simps @{thms zdvd1_eq} |> Simplifier.del_simps @{thms disj_not1}
+  |> Simplifier.simpset_of
 val lin_ss =
   presburger_ss
   |> Simplifier.simpset_map \<^context>
