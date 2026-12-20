@@ -8,6 +8,7 @@ Transformation of HOL theorems into CNF forms.
 signature MESON_CLAUSIFY =
 sig
   type clause_options = {combs : bool, refl : bool}
+  val old_skolem_max_size : int Config.T
   val is_quasi_lambda_free : term -> bool
   val introduce_combinators_in_cterm : Proof.context -> cterm -> thm
   val introduce_combinators_in_theorem : Proof.context -> thm -> thm
@@ -22,6 +23,9 @@ structure Meson_Clausify : MESON_CLAUSIFY =
 struct
 
 type clause_options = {combs : bool, refl : bool}
+
+(* the size up to which existentials get old-style Skolem terms; larger ones get grouped terms *)
+val old_skolem_max_size = Attrib.setup_config_int \<^binding>\<open>meson_old_skolem_max_size\<close> (K 10000)
 
 (**** Transformation of Elimination Rules into First-Order Formulas****)
 
@@ -410,8 +414,9 @@ fun skolem_theorems_of_group ctxt tuple_name (group : existential list) =
      finish)
   end
 
-(* Skolem theorems for all existentials of a theorem, later existentials first *)
-fun skolem_theorems ctxt ax_no th =
+(* Skolem theorems with one choice term for each group of dependent existentials, later
+   existentials first *)
+fun grouped_skolem_theorems ctxt ax_no th =
   let
     val exs = existentials_of (Thm.prop_of th)
     fun theorems_of_root root =
@@ -429,6 +434,34 @@ fun skolem_theorems ctxt ax_no th =
     (map snd (sort (int_ord o apply2 fst o swap) (maps fst results)),
      fn th => fold (fn (_, finish) => finish) results th)
   end
+
+(* The old-style Skolem terms, later existentials first: the term of an existential contains
+   copies of the terms of the existentials that it depends on. The result is NONE if a term is
+   larger than the limit, which happens quickly for nested existentials. *)
+fun old_skolem_terms 0 _ = NONE
+  | old_skolem_terms limit prop =
+      let
+        fun add _ NONE = NONE
+          | add \<^Const_>\<open>Ex _ for \<open>body as Abs (_, _, p)\<close>\<close> (SOME rhss) =
+              let val rhs = old_skolem_term body in
+                if size_of_term rhs > limit then NONE
+                else
+                  add (subst_bound (list_comb (rhs, Misc_Legacy.term_frees body), p))
+                    (SOME (rhs :: rhss))
+              end
+          | add \<^Const_>\<open>All _ for \<open>t as Abs _\<close>\<close> rhss = add (#2 (Term.dest_abs_global t)) rhss
+          | add \<^Const_>\<open>conj for p q\<close> rhss = add q (add p rhss)
+          | add \<^Const_>\<open>disj for p q\<close> rhss = add q (add p rhss)
+          | add \<^Const_>\<open>Trueprop for p\<close> rhss = add p rhss
+          | add _ rhss = rhss
+      in add prop (SOME []) end
+
+(* Skolem theorems for all existentials of a theorem: with old-style terms as long as they are
+   small, which keeps them simple for higher-order unification *)
+fun skolem_theorems ctxt ax_no th =
+  (case old_skolem_terms (Config.get ctxt old_skolem_max_size) (Thm.prop_of th) of
+    SOME rhss => (map (old_skolem_theorem_of_def ctxt) rhss, I)
+  | NONE => grouped_skolem_theorems ctxt ax_no th)
 
 fun to_definitional_cnf_with_quantifiers ctxt th =
   let
@@ -547,7 +580,7 @@ local
   fun has_placeholder t = exists (String.isPrefix "sko_" o fst) (Term.add_frees t [])
 
   fun cnf fact =
-    let val ctxt = context_of fact
+    let val ctxt = Config.put old_skolem_max_size 0 (context_of fact)
     in
       (fst (cnf_axiom_deferred Meson.simp_options_all_true ctxt options 0 (Thm.assume fact)),
        cnf_axiom Meson.simp_options_all_true ctxt options 0 (Thm.assume fact))
