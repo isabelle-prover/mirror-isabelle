@@ -1452,19 +1452,130 @@ val () =
 fun integer_nnf_conv ctxt env =
   nnf_conv ctxt then_conv literals_conv [HOLogic.conj, HOLogic.disj] [] env (linearize_conv ctxt);
 
-(* True and False in a formula without quantifiers, simplified bottom-up *)
-fun bool_simp_conv ct =
+local
+
+fun negates t \<^Const_>\<open>Not for u\<close> = t aconv u
+  | negates _ _ = false;
+
+fun conj_idem ct =
+  \<^instantiate>\<open>P = \<open>Thm.dest_arg1 ct\<close> in lemma \<open>(P \<and> P) \<equiv> P\<close> by simp\<close>;
+
+fun conj_compl ct =
+  \<^instantiate>\<open>P = \<open>Thm.dest_arg1 ct\<close> in lemma \<open>(P \<and> \<not> P) \<equiv> False\<close> by simp\<close>;
+
+fun compl_conj ct =
+  \<^instantiate>\<open>P = \<open>Thm.dest_arg ct\<close> in lemma \<open>(\<not> P \<and> P) \<equiv> False\<close> by simp\<close>;
+
+fun conj_chain ct =
   (case Thm.term_of ct of
-    \<^Const_>\<open>HOL.conj for _ _\<close> => (Conv.binop_conv bool_simp_conv then_conv bool_conv) ct
-  | \<^Const_>\<open>HOL.disj for _ _\<close> => (Conv.binop_conv bool_simp_conv then_conv bool_conv) ct
-  | \<^Const_>\<open>Not for _\<close> => (Conv.arg_conv bool_simp_conv then_conv bool_conv) ct
+    \<^Const_>\<open>HOL.conj for A \<^Const_>\<open>HOL.conj for B _\<close>\<close> =>
+      if A aconv B then
+        \<^instantiate>\<open>P = \<open>Thm.dest_arg1 ct\<close> and Q = \<open>Thm.dest_arg (Thm.dest_arg ct)\<close> in
+          lemma \<open>(P \<and> (P \<and> Q)) \<equiv> (P \<and> Q)\<close> by simp\<close>
+      else
+        Thm.reflexive ct
   | _ => Thm.reflexive ct);
 
-fun is_bool_const t =
-  (case t of
-    \<^Const_>\<open>True\<close> => true
-  | \<^Const_>\<open>False\<close> => true
-  | _ => false);
+fun disj_idem ct =
+  \<^instantiate>\<open>P = \<open>Thm.dest_arg1 ct\<close> in lemma \<open>(P \<or> P) \<equiv> P\<close> by simp\<close>;
+
+fun disj_compl ct =
+  \<^instantiate>\<open>P = \<open>Thm.dest_arg1 ct\<close> in lemma \<open>(P \<or> \<not> P) \<equiv> True\<close> by simp\<close>;
+
+fun compl_disj ct =
+  \<^instantiate>\<open>P = \<open>Thm.dest_arg ct\<close> in lemma \<open>(\<not> P \<or> P) \<equiv> True\<close> by simp\<close>;
+
+fun disj_chain ct =
+  (case Thm.term_of ct of
+    \<^Const_>\<open>HOL.disj for A \<^Const_>\<open>HOL.disj for B _\<close>\<close> =>
+      if A aconv B then
+        \<^instantiate>\<open>P = \<open>Thm.dest_arg1 ct\<close> and Q = \<open>Thm.dest_arg (Thm.dest_arg ct)\<close> in
+          lemma \<open>(P \<or> (P \<or> Q)) \<equiv> (P \<or> Q)\<close> by simp\<close>
+      else
+        Thm.reflexive ct
+  | _ => Thm.reflexive ct);
+
+in
+
+(* A == A' for a formula A: if A is a conjunction or disjunction, A' is A simplified at the top by
+   idempotence and complement; otherwise A' = A *)
+fun idem_conv ct =
+  (case Thm.term_of ct of
+    \<^Const_>\<open>HOL.conj for \<^Const_>\<open>Not for A\<close> \<^Const_>\<open>Not for B\<close>\<close> =>
+      if A aconv B then
+        conj_idem ct
+      else if negates A B then
+        conj_compl ct
+      else if negates B A then
+        compl_conj ct
+      else
+        Thm.reflexive ct
+  | \<^Const_>\<open>HOL.conj for A \<^Const_>\<open>Not for B\<close>\<close> =>
+      if A aconv B then
+        conj_compl ct
+      else
+        Thm.reflexive ct
+  | \<^Const_>\<open>HOL.conj for \<^Const_>\<open>Not for A\<close> B\<close> =>
+      if A aconv B then
+        compl_conj ct
+      else
+        conj_chain ct
+  | \<^Const_>\<open>HOL.conj for A B\<close> =>
+      if A aconv B then
+        conj_idem ct
+      else
+        conj_chain ct
+  | \<^Const_>\<open>HOL.disj for \<^Const_>\<open>Not for A\<close> \<^Const_>\<open>Not for B\<close>\<close> =>
+      if A aconv B then
+        disj_idem ct
+      else if negates A B then
+        disj_compl ct
+      else if negates B A then
+        compl_disj ct
+      else
+        Thm.reflexive ct
+  | \<^Const_>\<open>HOL.disj for A \<^Const_>\<open>Not for B\<close>\<close> =>
+      if A aconv B then
+        disj_compl ct
+      else
+        Thm.reflexive ct
+  | \<^Const_>\<open>HOL.disj for \<^Const_>\<open>Not for A\<close> B\<close> =>
+      if A aconv B then
+        compl_disj ct
+      else
+        disj_chain ct
+  | \<^Const_>\<open>HOL.disj for A B\<close> =>
+      if A aconv B then
+        disj_idem ct
+      else
+        disj_chain ct
+  | _ => Thm.reflexive ct);
+
+end;
+
+val () =
+  let
+    fun check ct t = \<^assert> (Thm.term_of (Thm.rhs_of (idem_conv ct)) aconv t);
+  in
+    check \<^cterm>\<open>\<not> P \<and> \<not> P\<close> \<^term>\<open>\<not> P\<close>;
+    check \<^cterm>\<open>P \<and> \<not> P\<close> \<^term>\<open>False\<close>;
+    check \<^cterm>\<open>\<not> P \<and> \<not> \<not> P\<close> \<^term>\<open>False\<close>;
+    check \<^cterm>\<open>\<not> P \<and> (\<not> P \<and> Q)\<close> \<^term>\<open>\<not> P \<and> Q\<close>;
+    check \<^cterm>\<open>\<not> \<not> P \<or> \<not> P\<close> \<^term>\<open>True\<close>;
+    check \<^cterm>\<open>P \<or> (P \<or> Q)\<close> \<^term>\<open>P \<or> Q\<close>;
+    check \<^cterm>\<open>P \<or> (Q \<or> P)\<close> \<^term>\<open>P \<or> (Q \<or> P)\<close>
+  end;
+
+(* A == A' for a formula A without quantifiers: A' is A with True and False, idempotence and
+   complement simplified bottom-up *)
+fun bool_simp_conv ct =
+  (case Thm.term_of ct of
+    \<^Const_>\<open>HOL.conj for _ _\<close> =>
+      (Conv.binop_conv bool_simp_conv then_conv bool_conv then_conv idem_conv) ct
+  | \<^Const_>\<open>HOL.disj for _ _\<close> =>
+      (Conv.binop_conv bool_simp_conv then_conv bool_conv then_conv idem_conv) ct
+  | \<^Const_>\<open>Not for _\<close> => (Conv.arg_conv bool_simp_conv then_conv bool_conv) ct
+  | _ => Thm.reflexive ct);
 
 (* EX x. P == R: R is EX x. P with the quantifier moved inwards over disjunctions and conjunctions
    as far as possible, and removed where x does not occur *)
@@ -1512,14 +1623,8 @@ fun miniscope_conv ctxt ct =
    miniscope_conv; R is not quantifier-free in general, but its only quantifiers are EX x. Q whose
    body Q contains x and is neither a disjunction nor a conjunction with an operand without x: the
    disjuncts are eliminated separately *)
-fun simpex_conv ctxt ct =
-  let
-    val th =
-      if Term.exists_subterm is_bool_const (Thm.term_of ct) then
-        Conv.arg_conv (Conv.abs_conv (K bool_simp_conv) ctxt) ct
-      else
-        Thm.reflexive ct;
-  in Thm.transitive th (miniscope_conv ctxt (Thm.rhs_of th)) end;
+fun simpex_conv ctxt =
+  Conv.arg_conv (Conv.abs_conv (K bool_simp_conv) ctxt) then_conv miniscope_conv ctxt;
 
 val conv_ss =
   HOL_basic_ss
