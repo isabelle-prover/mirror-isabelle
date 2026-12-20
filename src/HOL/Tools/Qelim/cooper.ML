@@ -105,6 +105,7 @@ val int_times_conv = Numeral_Conv.times_neg_conv \<^ctyp>\<open>int\<close>;
 val int_eq_conv = Numeral_Conv.eq_neg_conv \<^ctyp>\<open>int\<close>;
 val int_dvd_conv = Numeral_Conv.dvd_neg_conv \<^ctyp>\<open>int\<close>;
 val int_less_conv = Numeral_Conv.less_neg_conv \<^ctyp>\<open>int\<close>;
+val int_le_conv = Numeral_Conv.le_neg_conv \<^ctyp>\<open>int\<close>;
 val int_plus_conv = Numeral_Conv.plus_neg_conv \<^ctyp>\<open>int\<close>;
 
 (* numerals in the normal form of Numeral_Conv: 0, 1, numeral n, - 1 and - numeral n *)
@@ -118,6 +119,30 @@ fun is_normal_number t =
   | \<^Const_>\<open>numeral _ for \<^Const_>\<open>Num.One\<close>\<close> => false
   | \<^Const_>\<open>numeral _ for _\<close> => true
   | _ => false);
+
+fun ground_atom_conv ctxt ct =
+  (case Thm.term_of ct of
+    \<^Const_>\<open>less \<^Type>\<open>int\<close> for m n\<close> =>
+      if is_normal_number m andalso is_normal_number n then
+        let val (cm, cn) = Thm.dest_binop ct in int_less_conv cm cn end
+      else
+        eval_simp_conv ctxt ct
+  | \<^Const_>\<open>less_eq \<^Type>\<open>int\<close> for m n\<close> =>
+      if is_normal_number m andalso is_normal_number n then
+        let val (cm, cn) = Thm.dest_binop ct in int_le_conv cm cn end
+      else
+        eval_simp_conv ctxt ct
+  | \<^Const_>\<open>HOL.eq \<^Type>\<open>int\<close> for m n\<close> =>
+      if is_normal_number m andalso is_normal_number n then
+        let val (cm, cn) = Thm.dest_binop ct in int_eq_conv cm cn end
+      else
+        eval_simp_conv ctxt ct
+  | \<^Const_>\<open>dvd \<^Type>\<open>int\<close> for d n\<close> =>
+      if is_normal_number d andalso is_normal_number n andalso dest_number d > 0 then
+        let val (cd, cn) = Thm.dest_binop ct in int_dvd_conv cd cn end
+      else
+        eval_simp_conv ctxt ct
+  | _ => eval_simp_conv ctxt ct);
 
 local
 
@@ -146,7 +171,6 @@ fun bool_conv ct =
   | \<^Const_>\<open>Not for \<^Const_>\<open>False\<close>\<close> => @{lemma \<open>(\<not> False) \<equiv> True\<close> by simp}
   | _ => Thm.reflexive ct);
 
-val int_le_conv = Numeral_Conv.le_neg_conv \<^ctyp>\<open>int\<close>;
 val int_plus1_conv = Numeral_Conv.plus1_conv \<^ctyp>\<open>int\<close>;
 
 fun is_nonneg_number t = (case perhaps_number t of SOME n => n >= 0 | NONE => false);
@@ -183,30 +207,6 @@ fun numeral_tail_conv ctxt ct =
           | _ => eval_simp_conv ctxt ct)
         end
   | _ => Conv.all_conv ct);
-
-fun ground_atom_conv ctxt ct =
-  (case Thm.term_of ct of
-    \<^Const_>\<open>less \<^Type>\<open>int\<close> for m n\<close> =>
-      if is_normal_number m andalso is_normal_number n then
-        let val (cm, cn) = Thm.dest_binop ct in int_less_conv cm cn end
-      else
-        eval_simp_conv ctxt ct
-  | \<^Const_>\<open>less_eq \<^Type>\<open>int\<close> for m n\<close> =>
-      if is_normal_number m andalso is_normal_number n then
-        let val (cm, cn) = Thm.dest_binop ct in int_le_conv cm cn end
-      else
-        eval_simp_conv ctxt ct
-  | \<^Const_>\<open>HOL.eq \<^Type>\<open>int\<close> for m n\<close> =>
-      if is_normal_number m andalso is_normal_number n then
-        let val (cm, cn) = Thm.dest_binop ct in int_eq_conv cm cn end
-      else
-        eval_simp_conv ctxt ct
-  | \<^Const_>\<open>dvd \<^Type>\<open>int\<close> for d n\<close> =>
-      if is_normal_number d andalso is_normal_number n andalso dest_number d > 0 then
-        let val (cd, cn) = Thm.dest_binop ct in int_dvd_conv cd cn end
-      else
-        eval_simp_conv ctxt ct
-  | _ => eval_simp_conv ctxt ct);
 
 fun inst_atom_conv ctxt ct =
   let
@@ -246,23 +246,71 @@ and inst_binop_conv ctxt absorb ct =
       Thm.transitive th ((Conv.arg_conv (inst_conv ctxt) then_conv bool_conv) rhs)
   end;
 
+(* th: Bex B0 P == L \/ Bex B P where L (given as cL) is the disjunction of the instances of P for
+   the elements of B0 before B; tail-recursive to avoid deep recursion *)
+fun expand_bex_set cL cB cP th =
+  (case Thm.term_of cB of
+    \<^Const_>\<open>insert _ for _ _\<close> =>
+      let
+        val (ca, cB') = Thm.dest_binop cB;
+        val th' =
+          \<^instantiate>\<open>L = cL and a = ca and B = cB' and P = cP in
+            lemma \<open>L \<or> Bex (insert a B) P \<equiv> (L \<or> P a) \<or> Bex B P\<close> for a :: int
+            by (simp add: disj_assoc)\<close>
+          |> Thm.transitive th
+          |> Conv.fconv_rule (Conv.arg_conv (Conv.arg1_conv bool_conv));
+        val cL' = Thm.dest_arg1 (Thm.rhs_of th');
+      in expand_bex_set cL' cB' cP th' end
+  | \<^Const_>\<open>bot _\<close> =>
+      Thm.transitive th
+        \<^instantiate>\<open>L = cL and P = cP in lemma \<open>L \<or> Bex {} P \<equiv> L\<close> for P :: \<open>int \<Rightarrow> bool\<close> by simp\<close>
+  | _ => raise CTERM ("expand_bex_set", [cB]));
+
+(* EX b:B. P b == R for a finite set B, e.g. from cpmi and cppi: R is the disjunction of the
+   instances of P for the elements of B, nested to the left, and False if B is empty *)
+fun bex_set_conv ct =
+  (case Thm.term_of ct of
+    \<^Const_>\<open>Bex _ for _ _\<close> =>
+      let
+        val (cB, cP) = Thm.dest_binop ct;
+        val th = \<^instantiate>\<open>A = ct in lemma \<open>A \<equiv> False \<or> A\<close> by simp\<close>;
+      in expand_bex_set \<^cterm>\<open>False\<close> cB cP th end
+  | _ => Thm.reflexive ct);
+
+fun bex_false ct =
+  let val cS = Thm.dest_arg1 ct in
+    \<^instantiate>\<open>S = cS in
+      lemma \<open>Bex S (\<lambda>_. False) \<equiv> False\<close> for S :: \<open>int set\<close> by simp\<close>
+  end;
+
 fun expand_eval_conv ctxt = eval_simp_conv ctxt then_conv expand_conv ctxt NONE
 
-(* norm: optional conversion that normalizes the body of a bounded quantifier, given its bound
-   variable as a free variable, such that inst_conv suffices to evaluate its instances; otherwise,
-   each instance is evaluated with the simplifier *)
+(* A == A' for a formula A: A' is A with its bounded quantifiers over integer intervals with
+   numeral bounds, the lower one nonnegative, expanded into the disjunctions of their evaluated
+   instances, one instance at a time, and True and False simplified; norm: optional conversion that
+   normalizes the body of a bounded quantifier, given its bound variable as a free variable, such
+   that inst_conv suffices to evaluate its instances, after the quantifier over B in the body was
+   expanded; otherwise, each instance is evaluated with the simplifier *)
 and expand_conv ctxt norm ct =
   (case Thm.term_of ct of
     \<^Const_>\<open>Bex _ for \<^Const_>\<open>atLeastAtMost \<^Type>\<open>int\<close> for i j\<close> P\<close> =>
       if is_nonneg_number i andalso is_number j then
         (case (norm, P) of
-          (SOME norm, Abs _) =>
+          (_, Abs (_, _, \<^Const_>\<open>False\<close>)) => bex_false ct
+        | (SOME norm, Abs _) =>
             let
-              val th = Conv.arg_conv (Conv.abs_conv (fn (cJ, _) => norm cJ) ctxt) ct;
+              fun body_conv (cJ, _) = bex_set_conv then_conv norm cJ;
+              val th = Conv.arg_conv (Conv.abs_conv body_conv ctxt) ct;
             in Thm.transitive th (expand_bex ctxt (inst_conv ctxt) (Thm.rhs_of th)) end
         | _ => expand_bex ctxt (expand_eval_conv ctxt) ct)
       else Conv.all_conv ct
-  | _ $ _ => (Conv.comb_conv (expand_conv ctxt norm) then_conv bool_conv) ct
+  | \<^Const_>\<open>HOL.conj for _ _\<close> => (Conv.binop_conv (expand_conv ctxt norm) then_conv bool_conv) ct
+  | \<^Const_>\<open>HOL.disj for _ _\<close> => (Conv.binop_conv (expand_conv ctxt norm) then_conv bool_conv) ct
+  | \<^Const_>\<open>Not for _\<close> => (Conv.arg_conv (expand_conv ctxt norm) then_conv bool_conv) ct
+  | _ $ _ =>
+      (case norm of
+        SOME _ => Conv.all_conv ct
+      | NONE => (Conv.comb_conv (expand_conv ctxt norm) then_conv bool_conv) ct)
   | _ => Conv.all_conv ct)
 
 and expand_bex ctxt inst ct =
@@ -364,12 +412,6 @@ fun bex_empty_false ct =
     \<^instantiate>\<open>P = cP in lemma \<open>Bex {} P \<equiv> False\<close> for P :: \<open>int \<Rightarrow> bool\<close> by simp\<close>
   end;
 
-fun bex_false ct =
-  let val cS = Thm.dest_arg1 ct in
-    \<^instantiate>\<open>S = cS in
-      lemma \<open>Bex S (\<lambda>_. False) \<equiv> False\<close> for S :: \<open>int set\<close> by simp\<close>
-  end;
-
 fun bex_empty_conv ctxt ct =
   (case Thm.term_of ct of
     \<^Const_>\<open>HOL.disj for _ _\<close> => (Conv.binop_conv (bex_empty_conv ctxt) then_conv bool_conv) ct
@@ -382,8 +424,7 @@ in
 (* bounded quantification over integer intervals, e.g. EX j:{1..D} from cpmi and cppi in
    cooperex_conv, expanded one instance at a time *)
 fun eval_conv ctxt norm =
-  bex_empty_conv ctxt then_conv eval_simp_conv ctxt then_conv expand_conv ctxt norm
-  then_conv disj_assoc_conv;
+  bex_empty_conv ctxt then_conv expand_conv ctxt (SOME norm) then_conv disj_assoc_conv;
 
 end;
 
@@ -1359,6 +1400,27 @@ fun elim_conv ctxt vs ct =
     SOME th => th
   | NONE => cooper_conv ctxt vs ct);
 
+(* A == A' for an atom or negated atom A: if the atom is a ground relation between integers, it is
+   decided in A' with dedicated numeral arithmetic after its linear terms are normalized; otherwise
+   A' = A *)
+fun ground_eval_conv ctxt ct =
+  (case Thm.term_of ct of
+    \<^Const_>\<open>Not for _\<close> => Conv.arg_conv (ground_eval_conv ctxt) ct
+  | t =>
+      if is_intrel t andalso not (Term.exists_subterm is_Free t) then
+        (Conv.binop_conv (lint_conv []) then_conv ground_atom_conv ctxt) ct
+      else
+        Thm.reflexive ct);
+
+(* A == A' for an atom or negated atom A outside of the bounded quantifiers, e.g. from
+   subst_eq_conv: A' is A normalized as linearize_conv will do for the next quantifier (vs), and
+   its atom decided if it is ground or the normalization makes it ground *)
+fun outer_atom_conv ctxt vs ct =
+  if Term.exists_subterm is_Free (Thm.term_of ct) then
+    (linearize_conv ctxt vs then_conv ground_eval_conv ctxt) ct
+  else
+    ground_eval_conv ctxt ct;
+
 in
 
 (* EX x. P == R for P in NNF, without quantifiers and normalized by linearize_conv for x :: vs:
@@ -1372,7 +1434,8 @@ fun cooperex_conv ctxt vs =
       literals_conv [HOLogic.conj, HOLogic.disj] [] (vs @ [Thm.term_of cJ]) (linearize_conv ctxt);
   in
     unify ctxt then_conv elim_conv ctxt vs then_conv simp_thms_conv ctxt
-    then_conv eval_conv ctxt (SOME norm)
+    then_conv literals_conv [HOLogic.conj, HOLogic.disj] [] vs (outer_atom_conv ctxt)
+    then_conv eval_conv ctxt norm
   end;
 
 end
@@ -1381,7 +1444,10 @@ val () =
   let
     val ct = \<^cterm>\<open>\<exists>x::int. 5 * x = 1 * y + 0 \<and> 1 * x \<noteq> 1 * z + 0\<close>;
     val th = cooperex_conv \<^context> [\<^term>\<open>y::int\<close>, \<^term>\<open>z::int\<close>] ct;
-  in \<^assert> (Thm.term_of (Thm.rhs_of th) aconv \<^term>\<open>5 dvd y \<and> y \<noteq> 5 * (z::int)\<close>) end;
+  in
+    \<^assert> (Thm.term_of (Thm.rhs_of th) aconv
+      \<^term>\<open>5 dvd 1 * y + 0 \<and> 1 * y \<noteq> 5 * z + (0::int)\<close>)
+  end;
 
 fun integer_nnf_conv ctxt env =
   nnf_conv ctxt then_conv literals_conv [HOLogic.conj, HOLogic.disj] [] env (linearize_conv ctxt);
