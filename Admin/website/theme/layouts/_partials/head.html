@@ -4,6 +4,6 @@
   <title>{{ .Title }}</title>
   <link rel="stylesheet" href="{{ "css/main.css" | relURL }}">
   {{- if .IsHome }}
-    <script src="{{ "js/osdetect.js" | relURL }}"></script>
+    <script type="module" src="{{ "js/osdetect.js" | relURL }}"></script>
   {{- end }}
 </head>

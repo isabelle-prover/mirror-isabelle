@@ -1,7 +1,5 @@
 /* OS detection via JavaScript heuristics */
 
-(function() {
-
 function detect_os() {
   function p(n) { return navigator.platform.indexOf(n) !== -1; }
   function a(n) { return navigator.userAgent.indexOf(n) !== -1; }
@@ -40,19 +38,4 @@ function update_os_select() {
   filterElements(suggest, function (e) { return os.indexOf(e.className) !== -1; });
 }
 
-if (window.attachEvent) {
-  window.attachEvent('onload', update_os_select);
-} else {
-  if (window.onload) {
-    const curronload = window.onload;
-    window.onload = function () {
-      curronload();
-      update_os_select();
-    };
-  } else {
-    window.onload = update_os_select;
-  }
-}
-
-}) ()
-
+update_os_select();
