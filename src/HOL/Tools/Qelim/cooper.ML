@@ -1087,6 +1087,17 @@ fun cancel_factor ctxt th =
 
 end;
 
+(* 1 dvd t == True, e.g. after cancel_factor, such that it does not remain as a conjunct, e.g. of
+   the result of subst_eq_conv *)
+fun one_dvd_true th =
+  (case Thm.term_of (Thm.rhs_of th) of
+    \<^Const_>\<open>dvd _ for \<^Const_>\<open>one_class.one _\<close> _\<close> =>
+      let val ct = Thm.dest_arg (Thm.rhs_of th) in
+        Thm.transitive th
+          \<^instantiate>\<open>t = ct in lemma \<open>1 dvd t \<equiv> True\<close> for t :: int by simp\<close>
+      end
+  | _ => th);
+
 fun linearize_conv ctxt vs ct = case Thm.term_of ct of
   Const(\<^const_name>\<open>Rings.dvd\<close>,_)$_$_ =>
   let
@@ -1106,7 +1117,7 @@ fun linearize_conv ctxt vs ct = case Thm.term_of ct of
        Conv.fconv_rule (Conv.arg_conv (Conv.rewr_conv @{thm dvd_0_left_iff [THEN eq_reflection]}
          then_conv linearize_conv ctxt vs)) th
      else
-     cancel_factor ctxt
+     one_dvd_true (cancel_factor ctxt
      let
        val dth =
          case perhaps_number (Thm.term_of d') of
@@ -1125,7 +1136,7 @@ fun linearize_conv ctxt vs ct = case Thm.term_of ct of
                                        (Thm.transitive dth (inst' [d'',t'] dvd_uminus'))
         else dth end
       | _ => dth
-     end
+     end)
   end
 | Const (\<^const_name>\<open>Not\<close>,_)$(Const(\<^const_name>\<open>Rings.dvd\<close>,_)$_$_) => Conv.arg_conv (linearize_conv ctxt vs) ct
 | t =>
