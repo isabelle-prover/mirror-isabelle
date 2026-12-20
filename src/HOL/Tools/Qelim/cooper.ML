@@ -222,14 +222,29 @@ fun inst_atom_conv ctxt ct =
       Thm.transitive th (ground_atom_conv ctxt rhs)
   end;
 
+(* A == A' for an instance A of a body normalized by linearize_conv (see numeral_tail_conv): A' is
+   A with its linear terms evaluated, its ground atoms and the atoms that gcd_false refutes decided,
+   and True and False simplified; the second operand of a conjunction or disjunction is evaluated
+   only if the first one does not determine its value already *)
 fun inst_conv ctxt ct =
   (case Thm.term_of ct of
-    \<^Const_>\<open>HOL.conj for _ _\<close> => (Conv.binop_conv (inst_conv ctxt) then_conv bool_conv) ct
-  | \<^Const_>\<open>HOL.disj for _ _\<close> => (Conv.binop_conv (inst_conv ctxt) then_conv bool_conv) ct
+    \<^Const_>\<open>HOL.conj for _ _\<close> => inst_binop_conv ctxt \<^Const>\<open>False\<close> ct
+  | \<^Const_>\<open>HOL.disj for _ _\<close> => inst_binop_conv ctxt \<^Const>\<open>True\<close> ct
   | \<^Const_>\<open>Not for _\<close> => (Conv.arg_conv (inst_conv ctxt) then_conv bool_conv) ct
   | \<^Const_>\<open>True\<close> => Thm.reflexive ct
   | \<^Const_>\<open>False\<close> => Thm.reflexive ct
-  | _ => inst_atom_conv ctxt ct);
+  | _ => inst_atom_conv ctxt ct)
+
+and inst_binop_conv ctxt absorb ct =
+  let
+    val th = Conv.arg1_conv (inst_conv ctxt) ct;
+    val rhs = Thm.rhs_of th;
+  in
+    if Thm.term_of (Thm.dest_arg1 rhs) aconv absorb then
+      Thm.transitive th (bool_conv rhs)
+    else
+      Thm.transitive th ((Conv.arg_conv (inst_conv ctxt) then_conv bool_conv) rhs)
+  end;
 
 fun expand_eval_conv ctxt = eval_simp_conv ctxt then_conv expand_conv ctxt NONE
 
