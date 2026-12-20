@@ -341,18 +341,25 @@ fun disj_assoc_conv ct = shift_disj (split_disj (Thm.reflexive ct));
 
 (* EX j:{1..D}. EX b:B. P from cpmi and cppi with an empty set B, evaluated to False before the
    simplifier normalizes the whole formula: the body P is not needed, and it can be large, e.g. the
-   expansion of the previously eliminated quantifier *)
+   expansion of the previously eliminated quantifier; the outer quantifier is evaluated as well,
+   such that its D instances False are not expanded *)
 
 fun bex_empty_false ct =
   let val cP = Thm.dest_arg ct in
     \<^instantiate>\<open>P = cP in lemma \<open>Bex {} P \<equiv> False\<close> for P :: \<open>int \<Rightarrow> bool\<close> by simp\<close>
   end;
 
+fun bex_false ct =
+  let val cS = Thm.dest_arg1 ct in
+    \<^instantiate>\<open>S = cS in
+      lemma \<open>Bex S (\<lambda>_. False) \<equiv> False\<close> for S :: \<open>int set\<close> by simp\<close>
+  end;
+
 fun bex_empty_conv ctxt ct =
   (case Thm.term_of ct of
-    \<^Const_>\<open>HOL.disj for _ _\<close> => Conv.binop_conv (bex_empty_conv ctxt) ct
+    \<^Const_>\<open>HOL.disj for _ _\<close> => (Conv.binop_conv (bex_empty_conv ctxt) then_conv bool_conv) ct
   | \<^Const_>\<open>Bex _ for _ \<open>Abs (_, _, \<^Const_>\<open>Bex _ for \<^Const_>\<open>bot _\<close> _\<close>)\<close>\<close> =>
-      Conv.arg_conv (Conv.abs_conv (K bex_empty_false) ctxt) ct
+      (Conv.arg_conv (Conv.abs_conv (K bex_empty_false) ctxt) then_conv bex_false) ct
   | _ => Conv.all_conv ct);
 
 in
