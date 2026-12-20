@@ -1422,6 +1422,109 @@ fun gcd_false_rule th =
         SOME th' => Thm.transitive th th'
       | NONE => th));
 
+(* d dvd t == d dvd t' for t = t' + d * m, where the constant of t' is the symmetric residue
+   modulo d of the one of t, the summands of t whose coefficients d divides are dropped, and the
+   coefficient c of the eliminated variable is replaced by its residue of the least absolute value
+   that divides c, if any, e.g. 4 dvd 7 * x + 8 * y + 5 * z + 7 == 4 dvd - x + 5 * z - 1 for the
+   eliminated variable x: the lcm of the coefficients of x does not grow; arbitrary residues, also
+   of the other variables, could make it grow, e.g. 3 and 7 instead of 5 and 15 modulo 8 and 16 *)
+local
+
+fun sym_mod d n =
+  let val r = n mod d in
+    if 2 * r > d then
+      r - d
+    else
+      r
+  end;
+
+fun coeff_mod d n =
+  let
+    val r = n mod d;
+    val r' = r - d;
+    fun divides a = a <> 0 andalso n mod a = 0;
+  in
+    if r = 0 then
+      0
+    else if 2 * r > d then
+      if divides r' then r' else if divides r then r else n
+    else if divides r then
+      r
+    else if divides r' then
+      r'
+    else
+      n
+  end;
+
+(* t' and m for t; the recursion follows the summands of t *)
+fun split_mod x d (t as \<^Const_>\<open>plus _ for \<^Const_>\<open>times _ for c v\<close> r\<close>) =
+      let
+        val n = dest_number c;
+        val n' = if v = x then coeff_mod d n else if n mod d = 0 then 0 else n;
+        val (r', m) = split_mod x d r;
+        val t' =
+          if n' = n then
+            if r' = r then t else addC $ (mulC $ c $ v) $ r'
+          else if n' = 0 then
+            r'
+          else
+            addC $ (mulC $ HOLogic.mk_number iT n' $ v) $ r';
+        val m' =
+          if n' = n then
+            m
+          else
+            addC $ (mulC $ HOLogic.mk_number iT ((n - n') div d) $ v) $ m;
+      in (t', m') end
+  | split_mod _ d t =
+      let
+        val n = dest_number t;
+        val n' = sym_mod d n;
+      in
+        if n' = n then
+          (t, zero)
+        else
+          (HOLogic.mk_number iT n', HOLogic.mk_number iT ((n - n') div d))
+      end;
+
+in
+
+fun dvd_mod_conv _ [] _ = NONE
+  | dvd_mod_conv ctxt (vs as x :: _) ct =
+      let
+        val (cd, cu) = Thm.dest_binop ct;
+        val d = dest_number (Thm.term_of cd);
+      in
+        if d <= 1 then
+          NONE
+        else
+          let val (t', m) = split_mod x d (Thm.term_of cu) in
+            if m aconv zero then
+              NONE
+            else
+              let
+                val ct' = Thm.cterm_of ctxt t';
+                val th1 = mult_lin_conv cd (Thm.cterm_of ctxt m);
+                val th2 = add_lin_conv vs ct' (Thm.rhs_of th1);
+                val cm = Thm.dest_arg (Thm.lhs_of th1);
+                val th =
+                  Thm.implies_elim
+                    \<^instantiate>\<open>d = cd and t = cu and t' = ct' and m = cm in
+                      lemma \<open>t' + d * m \<equiv> t \<Longrightarrow> (d dvd t) \<equiv> (d dvd t')\<close> for d t t' m :: int
+                        by (unfold atomize_eq, hypsubst_thin) (simp add: dvd_add_left_iff)\<close>
+                    (Thm.transitive
+                      (Thm.combination (Thm.reflexive (Thm.apply \<^cterm>\<open>(+) :: int \<Rightarrow> _\<close> ct')) th1)
+                      th2);
+              in
+                if is_number t' then
+                  SOME (Thm.transitive th (int_dvd_conv cd ct'))
+                else
+                  SOME th
+              end
+          end
+      end;
+
+end;
+
 fun linearize_conv ctxt vs ct = case Thm.term_of ct of
   Const(\<^const_name>\<open>Rings.dvd\<close>,_)$_$_ =>
   let
@@ -1451,15 +1554,20 @@ fun linearize_conv ctxt vs ct = case Thm.term_of ct of
               handle TERM _ => th)
             else th
          | NONE => raise COOPER "linearize_conv: not linear"
-      val d'' = Thm.rhs_of dth |> Thm.dest_arg1
+      val rth =
+        (case dvd_mod_conv ctxt vs (Thm.rhs_of dth) of
+          SOME th' => Thm.transitive dth th'
+        | NONE => dth)
      in
-      case tt' of
-        Const(\<^const_name>\<open>Groups.plus\<close>,_)$(Const(\<^const_name>\<open>Groups.times\<close>,_)$c$_)$_ =>
-        let val x = dest_number c
-        in if x < 0 then Conv.fconv_rule (Conv.arg_conv (Conv.arg_conv (lint_conv vs)))
-                                       (Thm.transitive dth (inst' [d'',t'] dvd_uminus'))
-        else dth end
-      | _ => dth
+      case Thm.term_of (Thm.rhs_of rth) of
+        \<^Const_>\<open>dvd _ for _ \<^Const_>\<open>plus _ for \<^Const_>\<open>times _ for c _\<close> _\<close>\<close> =>
+        if dest_number c < 0 then
+          let val (d'', t'') = Thm.dest_binop (Thm.rhs_of rth) in
+            Conv.fconv_rule (Conv.arg_conv (Conv.arg_conv (lint_conv vs)))
+              (Thm.transitive rth (inst' [d'', t''] dvd_uminus'))
+          end
+        else rth
+      | _ => rth
      end))
   end
 | Const (\<^const_name>\<open>Not\<close>,_)$(Const(\<^const_name>\<open>Rings.dvd\<close>,_)$_$_) =>
