@@ -417,14 +417,29 @@ and expand_conv ctxt norm ct =
             in Thm.transitive th (expand_bex ctxt (inst_conv ctxt) (Thm.rhs_of th)) end
         | _ => expand_bex ctxt (expand_eval_conv ctxt) ct)
       else Conv.all_conv ct
-  | \<^Const_>\<open>HOL.conj for _ _\<close> => (Conv.binop_conv (expand_conv ctxt norm) then_conv bool_conv) ct
-  | \<^Const_>\<open>HOL.disj for _ _\<close> => (Conv.binop_conv (expand_conv ctxt norm) then_conv bool_conv) ct
+  | \<^Const_>\<open>HOL.conj for _ _\<close> => expand_binop_conv ctxt norm \<^Const>\<open>False\<close> ct
+  | \<^Const_>\<open>HOL.disj for _ _\<close> => expand_binop_conv ctxt norm \<^Const>\<open>True\<close> ct
   | \<^Const_>\<open>Not for _\<close> => (Conv.arg_conv (expand_conv ctxt norm) then_conv bool_conv) ct
   | _ $ _ =>
       (case norm of
         SOME _ => Conv.all_conv ct
       | NONE => (Conv.comb_conv (expand_conv ctxt norm) then_conv bool_conv) ct)
   | _ => Conv.all_conv ct)
+
+(* A == A' for a conjunction or disjunction A: A' is A with its operands expanded by expand_conv and
+   True and False simplified at the top; the second operand is expanded only if the first one does
+   not determine its value already, e.g. the instances for the elements of the set in the result of
+   cooper_conv if one of the instances of the formula at infinity is True *)
+and expand_binop_conv ctxt norm absorb ct =
+  let
+    val th = Conv.arg1_conv (expand_conv ctxt norm) ct;
+    val rhs = Thm.rhs_of th;
+  in
+    if Thm.term_of (Thm.dest_arg1 rhs) aconv absorb then
+      Thm.transitive th (bool_conv rhs)
+    else
+      Thm.transitive th ((Conv.arg_conv (expand_conv ctxt norm) then_conv bool_conv) rhs)
+  end
 
 and expand_bex ctxt inst ct =
   let
