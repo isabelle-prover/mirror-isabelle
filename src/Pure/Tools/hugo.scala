@@ -80,14 +80,14 @@ object Hugo {
       val content_dir1 = site_dir + Path.basic("content")
 
       if (symlinks) {
-        Isabelle_System.symlink(config_file.absolute, dir)
-        Isabelle_System.symlink(theme_dir1.absolute, theme_dir)
-        Isabelle_System.symlink(content_dir1.absolute, content_dir)
+        if (config_file.is_file) Isabelle_System.symlink(config_file.absolute, dir)
+        if (theme_dir1.is_dir) Isabelle_System.symlink(theme_dir1.absolute, theme_dir)
+        if (content_dir1.is_dir) Isabelle_System.symlink(content_dir1.absolute, content_dir)
       }
       else {
-        Isabelle_System.copy_file(config_file, dir)
-        Isabelle_System.copy_dir(theme_dir1, theme_dir, direct = true)
-        Isabelle_System.copy_dir(content_dir1, content_dir, direct = true)
+        if (config_file.is_file) Isabelle_System.copy_file(config_file, dir)
+        if (theme_dir1.is_dir) Isabelle_System.copy_dir(theme_dir1, theme_dir, direct = true)
+        if (content_dir1.is_dir) Isabelle_System.copy_dir(content_dir1, content_dir, direct = true)
       }
     }
 
