@@ -144,8 +144,6 @@ fun ground_atom_conv ctxt ct =
         eval_simp_conv ctxt ct
   | _ => eval_simp_conv ctxt ct);
 
-local
-
 (* A == A' for a formula A: if A is a conjunction, disjunction or negation with True or False as an
    operand, A' is A simplified at the top by instantiating the matching lemma, in constant time
    unlike Conv.rewrs_conv; otherwise A' = A *)
@@ -170,6 +168,8 @@ fun bool_conv ct =
   | \<^Const_>\<open>Not for \<^Const_>\<open>True\<close>\<close> => @{lemma \<open>(\<not> True) \<equiv> False\<close> by simp}
   | \<^Const_>\<open>Not for \<^Const_>\<open>False\<close>\<close> => @{lemma \<open>(\<not> False) \<equiv> True\<close> by simp}
   | _ => Thm.reflexive ct);
+
+local
 
 val int_plus1_conv = Numeral_Conv.plus1_conv \<^ctyp>\<open>int\<close>;
 
@@ -1452,6 +1452,75 @@ val () =
 fun integer_nnf_conv ctxt env =
   nnf_conv ctxt then_conv literals_conv [HOLogic.conj, HOLogic.disj] [] env (linearize_conv ctxt);
 
+(* True and False in a formula without quantifiers, simplified bottom-up *)
+fun bool_simp_conv ct =
+  (case Thm.term_of ct of
+    \<^Const_>\<open>HOL.conj for _ _\<close> => (Conv.binop_conv bool_simp_conv then_conv bool_conv) ct
+  | \<^Const_>\<open>HOL.disj for _ _\<close> => (Conv.binop_conv bool_simp_conv then_conv bool_conv) ct
+  | \<^Const_>\<open>Not for _\<close> => (Conv.arg_conv bool_simp_conv then_conv bool_conv) ct
+  | _ => Thm.reflexive ct);
+
+fun is_bool_const t =
+  (case t of
+    \<^Const_>\<open>True\<close> => true
+  | \<^Const_>\<open>False\<close> => true
+  | _ => false);
+
+(* EX x. P == R: R is EX x. P with the quantifier moved inwards over disjunctions and conjunctions
+   as far as possible, and removed where x does not occur *)
+fun miniscope_conv ctxt ct =
+  (case Thm.term_of ct of
+    \<^Const_>\<open>Ex \<^Type>\<open>int\<close> for \<open>Abs (x, T, \<^Const_>\<open>HOL.disj for A B\<close>)\<close>\<close> =>
+      let
+        val cP = Thm.cterm_of ctxt (Abs (x, T, A));
+        val cQ = Thm.cterm_of ctxt (Abs (x, T, B));
+        val th =
+          \<^instantiate>\<open>P = cP and Q = cQ in
+            lemma \<open>(\<exists>x. P x \<or> Q x) \<equiv> (\<exists>x. P x) \<or> (\<exists>x. Q x)\<close> for P Q :: \<open>int \<Rightarrow> bool\<close>
+            by (simp only: ex_disj_distrib)\<close>;
+      in Thm.transitive th (Conv.binop_conv (miniscope_conv ctxt) (Thm.rhs_of th)) end
+  | \<^Const_>\<open>Ex \<^Type>\<open>int\<close> for \<open>Abs (x, T, \<^Const_>\<open>HOL.conj for A B\<close>)\<close>\<close> =>
+      if not (Term.loose_bvar1 (A, 0)) then
+        let
+          val cA = Thm.cterm_of ctxt A;
+          val cQ = Thm.cterm_of ctxt (Abs (x, T, B));
+          val th =
+            \<^instantiate>\<open>A = cA and Q = cQ in
+              lemma \<open>(\<exists>x. A \<and> Q x) \<equiv> A \<and> (\<exists>x. Q x)\<close> for Q :: \<open>int \<Rightarrow> bool\<close> by simp\<close>;
+        in Thm.transitive th (Conv.arg_conv (miniscope_conv ctxt) (Thm.rhs_of th)) end
+      else if not (Term.loose_bvar1 (B, 0)) then
+        let
+          val cP = Thm.cterm_of ctxt (Abs (x, T, A));
+          val cB = Thm.cterm_of ctxt B;
+          val th =
+            \<^instantiate>\<open>P = cP and B = cB in
+              lemma \<open>(\<exists>x. P x \<and> B) \<equiv> (\<exists>x. P x) \<and> B\<close> for P :: \<open>int \<Rightarrow> bool\<close> by simp\<close>;
+        in Thm.transitive th (Conv.arg1_conv (miniscope_conv ctxt) (Thm.rhs_of th)) end
+      else
+        Thm.reflexive ct
+  | \<^Const_>\<open>Ex \<^Type>\<open>int\<close> for \<open>Abs (_, _, P)\<close>\<close> =>
+      if Term.loose_bvar1 (P, 0) then
+        Thm.reflexive ct
+      else
+        let val cP = Thm.cterm_of ctxt P in
+          \<^instantiate>\<open>P = cP in lemma \<open>(\<exists>x::int. P) \<equiv> P\<close> by simp\<close>
+        end
+  | _ => Thm.reflexive ct);
+
+(* EX x. P == R for P in NNF and without quantifiers, before the elimination of x: R is EX x. P with
+   True and False, idempotence and complement simplified in P and the quantifier miniscoped by
+   miniscope_conv; R is not quantifier-free in general, but its only quantifiers are EX x. Q whose
+   body Q contains x and is neither a disjunction nor a conjunction with an operand without x: the
+   disjuncts are eliminated separately *)
+fun simpex_conv ctxt ct =
+  let
+    val th =
+      if Term.exists_subterm is_bool_const (Thm.term_of ct) then
+        Conv.arg_conv (Conv.abs_conv (K bool_simp_conv) ctxt) ct
+      else
+        Thm.reflexive ct;
+  in Thm.transitive th (miniscope_conv ctxt (Thm.rhs_of th)) end;
+
 val conv_ss =
   HOL_basic_ss
   |> Simplifier.simpset_map \<^context>
@@ -1462,7 +1531,7 @@ fun conv ctxt p =
   Qelim.gen_qelim_conv ctxt
     (Simplifier.rewrite (put_simpset conv_ss ctxt))
     (Simplifier.rewrite (put_simpset presburger_ss ctxt))
-    (Simplifier.rewrite (put_simpset conv_ss ctxt))
+    (simpex_conv ctxt)
     (cons o Thm.term_of) (Misc_Legacy.term_frees (Thm.term_of p))
     (linearize_conv ctxt) (integer_nnf_conv ctxt)
     (cooperex_conv ctxt) p
