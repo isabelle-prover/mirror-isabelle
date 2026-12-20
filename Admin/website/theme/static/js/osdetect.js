@@ -11,31 +11,23 @@ function detect_os() {
   else if (p("Mac") || a("Mac OS X") || a("MSIE 5.2"))
     return "darwin";
   else
-    return "linux windows darwin";
-}
-
-function filterElements(e, f) {
-  let c = e.firstChild;
-  while(c != null) {
-    const n = c.nextSibling;
-    if (c.nodeType === document.ELEMENT_NODE) {
-      if (! f(c)) {
-        e.removeChild(c);
-      }
-    }
-    c = n;
-  }
+    return null;
 }
 
 function update_os_select() {
   const os = detect_os();
-  document.body.className += os;
 
-  const select = document.getElementById("os-select");
-  const suggest = select.cloneNode(true);
-  suggest.id = "os-suggest";
-  select.parentNode.insertBefore(suggest, select);
-  filterElements(suggest, function (e) { return os.indexOf(e.className) !== -1; });
+  if (os) {
+    const select = document.getElementById("os-select");
+    const suggest = select.cloneNode(false);
+    suggest.id = "os-suggest";
+
+    for (const item of [...select.children]) {
+      if (item.className === os) suggest.append(item);
+    }
+
+    select.before(suggest);
+  }
 }
 
 update_os_select();
