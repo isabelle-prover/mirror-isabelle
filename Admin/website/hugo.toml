@@ -1,0 +1,11 @@
+baseURL = "https://isabelle-prover.org"
+locale = "en-gb"
+title = "Isabelle"
+relativeURLs = true
+
+[outputs]
+home = [ "html" ]
+page = [ "html" ]
+section = []
+taxonomy = []
+term = []

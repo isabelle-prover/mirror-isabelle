@@ -173,6 +173,7 @@ class Admin_Tools extends Isabelle_Scala_Tools(
   Build_Log.isabelle_tool,
   Build_Profiling.isabelle_tool,
   Build_Status.isabelle_tool,
+  Build_Website.isabelle_tool,
   Check_Keywords.isabelle_tool,
   Check_Sources.isabelle_tool,
   Component_Bash_Process.isabelle_tool,

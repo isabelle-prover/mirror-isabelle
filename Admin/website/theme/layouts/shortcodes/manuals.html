@@ -1,0 +1,10 @@
+{{- range hugo.Data.release.manuals }}
+  <h3>{{ .title }}</h3>
+  <ul>
+    {{- range .entries }}
+      <li>
+        <a href="/dist/{{ hugo.Data.release.name }}/{{ .path }}">{{ .entry | safeHTML }}</a>
+      </li>
+    {{- end }}
+  </ul>
+{{- end }}

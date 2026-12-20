@@ -17,6 +17,7 @@ sources = \
   src/Pure/Admin/build_log.scala \
   src/Pure/Admin/build_release.scala \
   src/Pure/Admin/build_status.scala \
+  src/Pure/Admin/build_website.scala \
   src/Pure/Admin/check_sources.scala \
   src/Pure/Admin/component_bash_process.scala \
   src/Pure/Admin/component_csdp.scala \

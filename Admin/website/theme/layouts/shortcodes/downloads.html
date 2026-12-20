@@ -1,0 +1,9 @@
+<ul id="os-select">
+  {{- range hugo.Data.release.bundles }}
+    <li class="{{ .os_name }}">
+      <a href="/dist/{{ .name }}">
+        Download for {{ .platform_description }}
+      </a>
+    </li>
+  {{- end }}
+</ul>

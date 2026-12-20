@@ -1,0 +1,9 @@
+<ul>
+  {{- range site.Menus.main }}
+    <li>
+      <a href="{{ .URL | relURL }}"{{ if $.IsMenuCurrent .Menu . }} aria-current="page"{{ end }}>
+        {{ .Name }}
+      </a>
+    </li>
+  {{- end }}
+</ul>

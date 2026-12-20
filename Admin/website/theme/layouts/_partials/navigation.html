@@ -1,0 +1,15 @@
+<nav>
+  <img id="logo" src="{{ "isabelle.gif" | relURL }}" alt="Isabelle Logo">
+  <div id="desktop-menu">
+    {{- partial "navlinks.html" . }}
+  </div>
+  <details id="mobile-menu">
+    <summary aria-label="Menu toggle">
+      <svg aria-hidden="true" width="24" height="22" viewBox="0 0 24 22">
+        <path d="M1.5 3h20 M1.5 11h20 M1.5 19h20" fill="none" stroke="currentColor"
+              stroke-width="3" stroke-linecap="round" />
+      </svg>
+    </summary>
+    {{- partial "navlinks.html" . }}
+  </details>
+</nav>
