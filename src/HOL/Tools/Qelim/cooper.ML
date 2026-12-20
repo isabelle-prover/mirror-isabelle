@@ -402,16 +402,18 @@ fun shift_disj th =
 
 fun disj_assoc_conv ct = shift_disj (split_disj (Thm.reflexive ct));
 
-(* EX j:{1..D}. EX b:B. P from cpmi and cppi with an empty set B, evaluated to False before the
-   simplifier normalizes the whole formula: the body P is not needed, and it can be large, e.g. the
-   expansion of the previously eliminated quantifier; the outer quantifier is evaluated as well,
-   such that its D instances False are not expanded *)
-
 fun bex_empty_false ct =
   let val cP = Thm.dest_arg ct in
     \<^instantiate>\<open>P = cP in lemma \<open>Bex {} P \<equiv> False\<close> for P :: \<open>int \<Rightarrow> bool\<close> by simp\<close>
   end;
 
+in
+
+(* A == A' for a disjunction A of formulas from cpmi and cppi: A' is A with its disjuncts
+   EX j:{1..D}. EX b:{}. P evaluated to False and True and False simplified, right after the
+   elimination, before the whole formula is normalized: the body P is not needed, and it can be
+   large, e.g. the expansion of the previously eliminated quantifier; the outer quantifier is
+   evaluated as well, such that its D instances False are not expanded *)
 fun bex_empty_conv ctxt ct =
   (case Thm.term_of ct of
     \<^Const_>\<open>HOL.disj for _ _\<close> => (Conv.binop_conv (bex_empty_conv ctxt) then_conv bool_conv) ct
@@ -419,12 +421,10 @@ fun bex_empty_conv ctxt ct =
       (Conv.arg_conv (Conv.abs_conv (K bex_empty_false) ctxt) then_conv bex_false) ct
   | _ => Conv.all_conv ct);
 
-in
-
-(* bounded quantification over integer intervals, e.g. EX j:{1..D} from cpmi and cppi in
-   cooperex_conv, expanded one instance at a time *)
-fun eval_conv ctxt norm =
-  bex_empty_conv ctxt then_conv expand_conv ctxt (SOME norm) then_conv disj_assoc_conv;
+(* A == A' for a formula A, e.g. from cpmi and cppi in cooperex_conv: A' is A with its bounded
+   quantifiers over integer intervals, e.g. EX j:{1..D}, expanded one instance at a time by
+   expand_conv with norm, and its top-level disjunction nested to the right *)
+fun eval_conv ctxt norm = expand_conv ctxt (SOME norm) then_conv disj_assoc_conv;
 
 end;
 
@@ -1438,7 +1438,8 @@ fun cooperex_conv ctxt vs =
     fun norm cJ =
       literals_conv [HOLogic.conj, HOLogic.disj] [] (vs @ [Thm.term_of cJ]) (linearize_conv ctxt);
   in
-    unify ctxt then_conv elim_conv ctxt vs then_conv simp_thms_conv ctxt
+    unify ctxt then_conv elim_conv ctxt vs then_conv bex_empty_conv ctxt
+    then_conv simp_thms_conv ctxt
     then_conv literals_conv [HOLogic.conj, HOLogic.disj] [] vs (outer_atom_conv ctxt)
     then_conv eval_conv ctxt norm
   end;
