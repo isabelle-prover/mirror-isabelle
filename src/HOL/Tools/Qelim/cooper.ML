@@ -1454,9 +1454,6 @@ val () =
       \<^term>\<open>5 dvd 1 * y + 0 \<and> 1 * y \<noteq> 5 * z + (0::int)\<close>)
   end;
 
-fun integer_nnf_conv ctxt env =
-  nnf_conv ctxt then_conv literals_conv [HOLogic.conj, HOLogic.disj] [] env (linearize_conv ctxt);
-
 local
 
 fun negates t \<^Const_>\<open>Not for u\<close> = t aconv u
@@ -1581,6 +1578,120 @@ fun bool_simp_conv ct =
       (Conv.binop_conv bool_simp_conv then_conv bool_conv then_conv idem_conv) ct
   | \<^Const_>\<open>Not for _\<close> => (Conv.arg_conv bool_simp_conv then_conv bool_conv) ct
   | _ => Thm.reflexive ct);
+
+(* ~ A == B for A in NNF: B is the NNF of ~ A, with True and False, idempotence and complement
+   simplified at each conjunction and disjunction *)
+fun not_nnf_conv ct =
+  (case Thm.term_of ct of
+    \<^Const_>\<open>Not for \<^Const_>\<open>HOL.conj for _ _\<close>\<close> =>
+      let
+        val (cA, cB) = Thm.dest_binop (Thm.dest_arg ct);
+        val th = \<^instantiate>\<open>A = cA and B = cB in lemma \<open>\<not> (A \<and> B) \<equiv> \<not> A \<or> \<not> B\<close> by simp\<close>;
+      in
+        Thm.transitive th
+          ((Conv.binop_conv not_nnf_conv then_conv bool_conv then_conv idem_conv)
+            (Thm.rhs_of th))
+      end
+  | \<^Const_>\<open>Not for \<^Const_>\<open>HOL.disj for _ _\<close>\<close> =>
+      let
+        val (cA, cB) = Thm.dest_binop (Thm.dest_arg ct);
+        val th = \<^instantiate>\<open>A = cA and B = cB in lemma \<open>\<not> (A \<or> B) \<equiv> \<not> A \<and> \<not> B\<close> by simp\<close>;
+      in
+        Thm.transitive th
+          ((Conv.binop_conv not_nnf_conv then_conv bool_conv then_conv idem_conv) (Thm.rhs_of th))
+      end
+  | \<^Const_>\<open>Not for \<^Const_>\<open>Not for _\<close>\<close> =>
+      \<^instantiate>\<open>A = \<open>Thm.dest_arg (Thm.dest_arg ct)\<close> in lemma \<open>\<not> \<not> A \<equiv> A\<close> by simp\<close>
+  | _ => bool_conv ct);
+
+(* A == B for a formula A without quantifiers: B is the NNF of A, as with the simplifier and
+   simp_thms and nnf_simps, but in linear time; True and False, idempotence and complement are
+   simplified at each conjunction and disjunction *)
+fun nnf_conv ct =
+  (case Thm.term_of ct of
+    \<^Const_>\<open>HOL.conj for _ _\<close> =>
+      (Conv.binop_conv nnf_conv then_conv bool_conv then_conv idem_conv) ct
+  | \<^Const_>\<open>HOL.disj for _ _\<close> =>
+      (Conv.binop_conv nnf_conv then_conv bool_conv then_conv idem_conv) ct
+  | \<^Const_>\<open>HOL.implies for _ _\<close> => (Conv.binop_conv nnf_conv then_conv imp_nnf_conv) ct
+  | \<^Const_>\<open>HOL.eq \<^Type>\<open>bool\<close> for _ _\<close> =>
+      (Conv.binop_conv nnf_conv then_conv iff_nnf_conv) ct
+  | \<^Const_>\<open>HOL.eq _ for t u\<close> =>
+      if t aconv u then
+        refl_true_conv ct
+      else
+        Thm.reflexive ct
+  | \<^Const_>\<open>Not for _\<close> => (Conv.arg_conv nnf_conv then_conv not_nnf_conv) ct
+  | _ => Thm.reflexive ct)
+
+and refl_true_conv ct =
+  let val cx = Thm.dest_arg ct in
+    \<^instantiate>\<open>'a = \<open>Thm.ctyp_of_cterm cx\<close> and x = cx in lemma \<open>(x = x) \<equiv> True\<close> for x :: 'a by simp\<close>
+  end
+
+(* (A --> B) == C for A and B in NNF: C is in NNF *)
+and imp_nnf_conv ct =
+  let val (cA, cB) = Thm.dest_binop ct in
+    (case Thm.term_of cB of
+      \<^Const_>\<open>True\<close> => \<^instantiate>\<open>A = cA in lemma \<open>(A \<longrightarrow> True) \<equiv> True\<close> by simp\<close>
+    | _ =>
+        if Thm.term_of cA aconv Thm.term_of cB then
+          \<^instantiate>\<open>A = cA in lemma \<open>(A \<longrightarrow> A) \<equiv> True\<close> by simp\<close>
+        else
+          let val th = \<^instantiate>\<open>A = cA and B = cB in lemma \<open>(A \<longrightarrow> B) \<equiv> \<not> A \<or> B\<close> by simp\<close> in
+            Thm.transitive th
+              ((Conv.arg1_conv not_nnf_conv then_conv bool_conv then_conv idem_conv)
+                (Thm.rhs_of th))
+          end)
+  end
+
+(* (A = B) == C for propositions A and B in NNF: C is in NNF *)
+and iff_nnf_conv ct =
+  let
+    val (cA, cB) = Thm.dest_binop ct;
+    fun not_nnf_rhs th = Thm.transitive th (not_nnf_conv (Thm.rhs_of th));
+  in
+    (case Thm.term_of ct of
+      \<^Const_>\<open>HOL.eq _ for \<^Const_>\<open>True\<close> _\<close> =>
+        \<^instantiate>\<open>B = cB in lemma \<open>(True = B) \<equiv> B\<close> by simp\<close>
+    | \<^Const_>\<open>HOL.eq _ for _ \<^Const_>\<open>True\<close>\<close> =>
+        \<^instantiate>\<open>A = cA in lemma \<open>(A = True) \<equiv> A\<close> by simp\<close>
+    | \<^Const_>\<open>HOL.eq _ for \<^Const_>\<open>False\<close> _\<close> =>
+        not_nnf_rhs \<^instantiate>\<open>B = cB in lemma \<open>(False = B) \<equiv> \<not> B\<close> by simp\<close>
+    | \<^Const_>\<open>HOL.eq _ for _ \<^Const_>\<open>False\<close>\<close> =>
+        not_nnf_rhs \<^instantiate>\<open>A = cA in lemma \<open>(A = False) \<equiv> \<not> A\<close> by simp\<close>
+    | _ =>
+        if Thm.term_of cA aconv Thm.term_of cB then
+          refl_true_conv ct
+        else
+          let
+            val th =
+              \<^instantiate>\<open>A = cA and B = cB in
+                lemma \<open>(A = B) \<equiv> (A \<and> B) \<or> (\<not> A \<and> \<not> B)\<close> by (simp only: nnf_simps)\<close>;
+            val conj_conv = bool_conv then_conv idem_conv;
+          in
+            Thm.transitive th
+              ((Conv.combination_conv
+                  (Conv.arg_conv conj_conv)
+                  (Conv.binop_conv not_nnf_conv then_conv conj_conv)
+                then_conv bool_conv then_conv idem_conv)
+                (Thm.rhs_of th))
+          end)
+  end;
+
+val () =
+  let
+    fun check ct t = \<^assert> (Thm.term_of (Thm.rhs_of (nnf_conv ct)) aconv t);
+  in
+    check \<^cterm>\<open>(P \<and> Q) \<longrightarrow> True\<close> \<^term>\<open>True\<close>;
+    check \<^cterm>\<open>True = (P \<and> Q)\<close> \<^term>\<open>P \<and> Q\<close>;
+    check \<^cterm>\<open>(P \<or> Q) = False\<close> \<^term>\<open>\<not> P \<and> \<not> Q\<close>;
+    check \<^cterm>\<open>False = True\<close> \<^term>\<open>False\<close>;
+    check \<^cterm>\<open>(P :: bool) = Q\<close> \<^term>\<open>(P \<and> Q) \<or> (\<not> P \<and> \<not> Q)\<close>
+  end;
+
+fun integer_nnf_conv ctxt env =
+  nnf_conv then_conv literals_conv [HOLogic.conj, HOLogic.disj] [] env (linearize_conv ctxt);
 
 (* EX x. P == R: R is EX x. P with the quantifier moved inwards over disjunctions and conjunctions
    as far as possible, and removed where x does not occur *)
