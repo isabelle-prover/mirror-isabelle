@@ -3,8 +3,8 @@
 (function() {
 
 function detect_os() {
-  function p(n) { return navigator.platform.indexOf(n) != -1; }
-  function a(n) { return navigator.userAgent.indexOf(n) != -1; }
+  function p(n) { return navigator.platform.indexOf(n) !== -1; }
+  function a(n) { return navigator.userAgent.indexOf(n) !== -1; }
 
   if (p("Linux") || a("Linux") || a("X11"))
     return "linux";
@@ -17,10 +17,10 @@ function detect_os() {
 }
 
 function filterElements(e, f) {
-  var c = e.firstChild;
+  let c = e.firstChild;
   while(c != null) {
-    var n = c.nextSibling;
-    if (c.nodeType == document.ELEMENT_NODE) {
+    const n = c.nextSibling;
+    if (c.nodeType === document.ELEMENT_NODE) {
       if (! f(c)) {
         e.removeChild(c);
       }
@@ -30,29 +30,28 @@ function filterElements(e, f) {
 }
 
 function update_os_select() {
-  var os = detect_os();
+  const os = detect_os();
   document.body.className += os;
 
-  var select = document.getElementById("os-select");
-  var suggest = select.cloneNode(true);
+  const select = document.getElementById("os-select");
+  const suggest = select.cloneNode(true);
   suggest.id = "os-suggest";
   select.parentNode.insertBefore(suggest, select);
-  filterElements(suggest, function (e) { return os.indexOf(e.className) != -1; });
+  filterElements(suggest, function (e) { return os.indexOf(e.className) !== -1; });
 }
 
-if(window.attachEvent) {
-    window.attachEvent('onload', update_os_select);
+if (window.attachEvent) {
+  window.attachEvent('onload', update_os_select);
 } else {
-    if(window.onload) {
-        var curronload = window.onload;
-        var newonload = function() {
-            curronload();
-            update_os_select();
-        };
-        window.onload = newonload;
-    } else {
-        window.onload = update_os_select;
-    }
+  if (window.onload) {
+    const curronload = window.onload;
+    window.onload = function () {
+      curronload();
+      update_os_select();
+    };
+  } else {
+    window.onload = update_os_select;
+  }
 }
 
 }) ()
