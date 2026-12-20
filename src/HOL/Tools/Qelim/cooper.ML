@@ -1357,18 +1357,23 @@ let
 
  val al = map (lint vs o Thm.term_of) a0
  val bl = map (lint vs o Thm.term_of) b0
- val (sl, s0, cooper) =
+ val (s0, cooper) =
    if length (distinct (op aconv) bl) <= length (distinct (op aconv) al)
-   then (bl, b0, cooper_minf)
-   else (al, a0, cooper_pinf)
+   then (b0, cooper_minf)
+   else (a0, cooper_pinf)
 in
   let
-   val sths = map2 (fn tl => fn t0 =>
-                      if tl = Thm.term_of t0
-                      then Thm.instantiate' [SOME \<^ctyp>\<open>int\<close>] [SOME t0] refl
-                      else provelin ctxt ((HOLogic.eq_const iT)$tl$(Thm.term_of t0)
-                                 |> HOLogic.mk_Trueprop))
-                   sl s0
+   (* lint vs t0 = t0, with dedicated proofs *)
+   fun lint_eq t0 =
+     let
+       val th = Thm.symmetric (lint_conv vs t0);
+       val (ca, cb) = Thm.dest_equals (Thm.cprop_of th);
+     in
+       Thm.implies_elim
+         \<^instantiate>\<open>a = ca and b = cb in lemma \<open>a \<equiv> b \<Longrightarrow> a = b\<close> for a b :: int by simp\<close>
+         th
+     end;
+   val sths = map lint_eq s0
    val csl = distinct (op aconvc) (map (Thm.cprop_of #> Thm.dest_arg #> Thm.dest_arg1) sths)
    val S = mkISet csl
    val inStab = fold (fn ct => fn tab => Termtab.update (Thm.term_of ct, provein ct S) tab)
