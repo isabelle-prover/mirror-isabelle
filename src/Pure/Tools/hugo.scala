@@ -66,27 +66,27 @@ object Hugo {
   class Project private[Hugo](val dir: Path, theme: String) {
     override def toString: String = "Hugo.Project(" + dir + ")"
 
-    val themes_dir: Path = dir + Path.explode("themes")
+    val theme_dir: Path = dir + Path.make(List("themes", theme))
     val data_dir: Path = dir + Path.basic("data")
     val static_dir: Path = dir + Path.basic("static")
     val content_dir: Path = dir + Path.basic("content")
 
     def init(site_dir: Path, symlinks: Boolean): Unit = {
       Isabelle_System.make_directory(dir)
-      Isabelle_System.make_directory(themes_dir)
+      Isabelle_System.make_directory(theme_dir.dir)
 
       val config_file = site_dir + Path.basic("hugo").ext("toml")
-      val theme_dir = site_dir + Path.basic("theme")
+      val theme_dir1 = site_dir + Path.basic("theme")
       val content_dir1 = site_dir + Path.basic("content")
 
       if (symlinks) {
         Isabelle_System.symlink(config_file.absolute, dir)
-        Isabelle_System.symlink(theme_dir.absolute, themes_dir + Path.basic(theme))
+        Isabelle_System.symlink(theme_dir1.absolute, theme_dir)
         Isabelle_System.symlink(content_dir1.absolute, content_dir)
       }
       else {
         Isabelle_System.copy_file(config_file, dir)
-        Isabelle_System.copy_dir(theme_dir, themes_dir + Path.basic(theme), direct = true)
+        Isabelle_System.copy_dir(theme_dir1, theme_dir, direct = true)
         Isabelle_System.copy_dir(content_dir1, content_dir, direct = true)
       }
     }
