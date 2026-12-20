@@ -107,6 +107,7 @@ val int_dvd_conv = Numeral_Conv.dvd_neg_conv \<^ctyp>\<open>int\<close>;
 val int_less_conv = Numeral_Conv.less_neg_conv \<^ctyp>\<open>int\<close>;
 val int_le_conv = Numeral_Conv.le_neg_conv \<^ctyp>\<open>int\<close>;
 val int_plus_conv = Numeral_Conv.plus_neg_conv \<^ctyp>\<open>int\<close>;
+val mk_int_number = Numeral_Conv.mk_neg_number \<^ctyp>\<open>int\<close>;
 
 (* numerals in the normal form of Numeral_Conv: 0, 1, numeral n, - 1 and - numeral n *)
 fun is_normal_number t =
@@ -939,6 +940,33 @@ fun mult_lin_conv cg cL' =
       end
   | _ => int_times_conv cg cL');
 
+(* g * L' + e == L for numerals g and e and a linear term L' in normal form; the recursion follows
+   the summands of L' *)
+fun mult_add_lin_conv cg ce cL' =
+  (case Thm.term_of cL' of
+    \<^Const_>\<open>plus _ for \<^Const_>\<open>times _ for _ _\<close> _\<close> =>
+      let
+        val (ccv, cr) = Thm.dest_binop cL';
+        val (cc, cv) = Thm.dest_binop ccv;
+        val th1 = int_times_conv cg cc;
+        val th2 = mult_add_lin_conv cg ce cr;
+        val cc' = Thm.rhs_of th1;
+        val cr' = Thm.rhs_of th2;
+      in
+        Thm.implies_elim (Thm.implies_elim
+          \<^instantiate>\<open>g = cg and c = cc and v = cv and r = cr and e = ce and c' = cc' and r' = cr' in
+            lemma \<open>g * c \<equiv> c' \<Longrightarrow> g * r + e \<equiv> r' \<Longrightarrow> g * (c * v + r) + e \<equiv> c' * v + r'\<close>
+              for g c v r e c' r' :: int
+              by (simp only: distrib_left mult.assoc [symmetric] add.assoc)\<close>
+          th1) th2
+      end
+  | _ =>
+      let
+        val th = int_times_conv cg cL';
+        val th' = Thm.combination (Thm.combination (Thm.reflexive \<^cterm>\<open>(+) :: int \<Rightarrow> _\<close>) th)
+          (Thm.reflexive ce);
+      in Thm.transitive th' (int_plus_conv (Thm.rhs_of th) ce) end);
+
 (* linear terms and atoms in normal form with dedicated proofs: t == lint vs t and t == lin vs t;
    the recursion follows the structure of t and the summands of the normal forms *)
 
@@ -1183,7 +1211,9 @@ fun cancel_lemma c ck ca cb =
 
 (* common factors of linear atoms in normal form, as computed by lin: if all numerals of an atom
    share a factor g > 1, they are divided by g, such that the coefficients passed on to the next
-   quantifier stay small *)
+   quantifier stay small; for an inequality, it suffices that all coefficients share the factor g,
+   e.g. 2 * x < 2 * y + 3 == x < y + 2: the constant is rounded, as X < Y == X' < Y' for
+   X = g * X' and Y = g * Y' + e with - g < e <= 0 (likewise for <= and for the left side) *)
 
 local
 
@@ -1199,9 +1229,121 @@ fun lin_div g \<^Const_>\<open>plus _ for \<^Const_>\<open>times _ for c v\<clos
   | lin_div g \<^Const_>\<open>times _ for c v\<close> = mulC $ HOLogic.mk_number iT (dest_number c div g) $ v
   | lin_div g t = HOLogic.mk_number iT (dest_number t div g);
 
+(* the gcd of g and the coefficients of a linear term in normal form *)
+fun coeff_gcd 1 _ = 1
+  | coeff_gcd g \<^Const_>\<open>plus _ for \<^Const_>\<open>times _ for c _\<close> r\<close> =
+      coeff_gcd (Integer.gcd g (dest_number c)) r
+  | coeff_gcd g \<^Const_>\<open>times _ for c _\<close> = Integer.gcd g (dest_number c)
+  | coeff_gcd g _ = g;
+
+(* the constant of a linear term in normal form *)
+fun lin_const \<^Const_>\<open>plus _ for _ r\<close> = lin_const r
+  | lin_const \<^Const_>\<open>times _ for _ _\<close> = 0
+  | lin_const t = dest_number t;
+
+(* the linear term L' with g * L' + e = L, for the constant q of L' *)
+fun lin_quot g q \<^Const_>\<open>plus _ for \<^Const_>\<open>times _ for c v\<close> r\<close> =
+      addC $ (mulC $ HOLogic.mk_number iT (dest_number c div g) $ v) $ lin_quot g q r
+  | lin_quot _ q _ = HOLogic.mk_number iT q;
+
 fun has_var \<^Const_>\<open>plus _ for _ _\<close> = true
   | has_var \<^Const_>\<open>times _ for _ _\<close> = true
   | has_var _ = false;
+
+fun cancel ctxt c g ct L1 L2 =
+  let
+    val ck = Thm.cterm_of ctxt (HOLogic.mk_numeral g);
+    val cg = Thm.apply \<^cterm>\<open>numeral :: num \<Rightarrow> int\<close> ck;
+    val ca = Thm.cterm_of ctxt (lin_div g L1);
+    val cb = Thm.cterm_of ctxt (lin_div g L2);
+    val th1 = Thm.symmetric (mult_lin_conv cg ca);
+    val th2 = Thm.symmetric (mult_lin_conv cg cb);
+    val th = Thm.combination (Thm.combination (Thm.reflexive (Thm.dest_fun2 ct)) th1) th2;
+  in Thm.transitive th (cancel_lemma c ck ca cb) end;
+
+fun nonpos_conds cg ce th =
+  Thm.implies_elim
+    (Thm.implies_elim th (int_le_conv ce \<^cterm>\<open>0 :: int\<close>))
+    (int_less_conv (Thm.apply \<^cterm>\<open>uminus :: int \<Rightarrow> int\<close> cg) ce);
+
+fun nonneg_conds cg ce th =
+  Thm.implies_elim
+    (Thm.implies_elim th (int_le_conv \<^cterm>\<open>0 :: int\<close> ce))
+    (int_less_conv ce cg);
+
+(* X REL Y == X' REL Y' for REL < or <= and linear terms X and Y in normal form such that the
+   numeral g divides their coefficients and the constant of X, but not the constant k of Y:
+   X = g * X', and Y' is Y divided by g with k / g rounded up for < and down for <= *)
+fun tighten_right ctxt c g k ct L1 L2 =
+  let
+    val q = if c = \<^const_name>\<open>Orderings.less\<close> then ~ ((~ k) div g) else k div g;
+    val ck = Thm.cterm_of ctxt (HOLogic.mk_numeral g);
+    val cg = Thm.apply \<^cterm>\<open>numeral :: num \<Rightarrow> int\<close> ck;
+    val ce = mk_int_number (k - g * q);
+    val (cX, cY) = Thm.dest_binop ct;
+    val cX' = Thm.cterm_of ctxt (lin_div g L1);
+    val cY' = Thm.cterm_of ctxt (lin_quot g q L2);
+    val th1 = mult_lin_conv cg cX';
+    val th2 = mult_add_lin_conv cg ce cY';
+  in
+    if c = \<^const_name>\<open>Orderings.less\<close> then
+      nonpos_conds cg ce (Thm.implies_elim (Thm.implies_elim
+        \<^instantiate>\<open>n = ck and X = cX and X' = cX' and Y = cY and Y' = cY' and e = ce in
+          lemma \<open>numeral n * X' \<equiv> X \<Longrightarrow> numeral n * Y' + e \<equiv> Y \<Longrightarrow> (e \<le> 0) \<equiv> True \<Longrightarrow>
+            (- numeral n < e) \<equiv> True \<Longrightarrow> (X < Y) \<equiv> (X' < Y')\<close> for X X' Y Y' e :: int
+          by (unfold atomize_eq, hypsubst_thin, cases "X' < Y'"; simp add: not_less;
+            (drule zless_imp_add1_zle[of X' Y',
+              THEN mult_left_mono[where c = "numeral n", OF _ zero_le_numeral]] |
+             drule mult_left_mono[of Y' X' "numeral n", OF _ zero_le_numeral]);
+            (simp only: distrib_left mult_1_right)?; linarith)\<close> th1) th2)
+    else
+      nonneg_conds cg ce (Thm.implies_elim (Thm.implies_elim
+        \<^instantiate>\<open>n = ck and X = cX and X' = cX' and Y = cY and Y' = cY' and e = ce in
+          lemma \<open>numeral n * X' \<equiv> X \<Longrightarrow> numeral n * Y' + e \<equiv> Y \<Longrightarrow> (0 \<le> e) \<equiv> True \<Longrightarrow>
+            (e < numeral n) \<equiv> True \<Longrightarrow> (X \<le> Y) \<equiv> (X' \<le> Y')\<close> for X X' Y Y' e :: int
+          by (unfold atomize_eq, hypsubst_thin, cases "X' \<le> Y'"; simp add: not_le;
+            (drule mult_left_mono[of X' Y' "numeral n", OF _ zero_le_numeral] |
+             drule zless_imp_add1_zle[of Y' X',
+              THEN mult_left_mono[where c = "numeral n", OF _ zero_le_numeral]]);
+            (simp only: distrib_left mult_1_right)?; linarith)\<close> th1) th2)
+  end;
+
+(* X REL Y == X' REL Y' for REL < or <= and linear terms X and Y in normal form such that the
+   numeral g divides their coefficients and the constant of Y, but not the constant k of X:
+   Y = g * Y', and X' is X divided by g with k / g rounded down for < and up for <= *)
+fun tighten_left ctxt c g k ct L1 L2 =
+  let
+    val q = if c = \<^const_name>\<open>Orderings.less\<close> then k div g else ~ ((~ k) div g);
+    val ck = Thm.cterm_of ctxt (HOLogic.mk_numeral g);
+    val cg = Thm.apply \<^cterm>\<open>numeral :: num \<Rightarrow> int\<close> ck;
+    val ce = mk_int_number (k - g * q);
+    val (cX, cY) = Thm.dest_binop ct;
+    val cX' = Thm.cterm_of ctxt (lin_quot g q L1);
+    val cY' = Thm.cterm_of ctxt (lin_div g L2);
+    val th1 = mult_add_lin_conv cg ce cX';
+    val th2 = mult_lin_conv cg cY';
+  in
+    if c = \<^const_name>\<open>Orderings.less\<close> then
+      nonneg_conds cg ce (Thm.implies_elim (Thm.implies_elim
+        \<^instantiate>\<open>n = ck and X = cX and X' = cX' and Y = cY and Y' = cY' and e = ce in
+          lemma \<open>numeral n * X' + e \<equiv> X \<Longrightarrow> numeral n * Y' \<equiv> Y \<Longrightarrow> (0 \<le> e) \<equiv> True \<Longrightarrow>
+            (e < numeral n) \<equiv> True \<Longrightarrow> (X < Y) \<equiv> (X' < Y')\<close> for X X' Y Y' e :: int
+          by (unfold atomize_eq, hypsubst_thin, cases "X' < Y'"; simp add: not_less;
+            (drule zless_imp_add1_zle[of X' Y',
+              THEN mult_left_mono[where c = "numeral n", OF _ zero_le_numeral]] |
+             drule mult_left_mono[of Y' X' "numeral n", OF _ zero_le_numeral]);
+            (simp only: distrib_left mult_1_right)?; linarith)\<close> th1) th2)
+    else
+      nonpos_conds cg ce (Thm.implies_elim (Thm.implies_elim
+        \<^instantiate>\<open>n = ck and X = cX and X' = cX' and Y = cY and Y' = cY' and e = ce in
+          lemma \<open>numeral n * X' + e \<equiv> X \<Longrightarrow> numeral n * Y' \<equiv> Y \<Longrightarrow> (e \<le> 0) \<equiv> True \<Longrightarrow>
+            (- numeral n < e) \<equiv> True \<Longrightarrow> (X \<le> Y) \<equiv> (X' \<le> Y')\<close> for X X' Y Y' e :: int
+          by (unfold atomize_eq, hypsubst_thin, cases "X' \<le> Y'"; simp add: not_le;
+            (drule mult_left_mono[of X' Y' "numeral n", OF _ zero_le_numeral] |
+             drule zless_imp_add1_zle[of Y' X',
+              THEN mult_left_mono[where c = "numeral n", OF _ zero_le_numeral]]);
+            (simp only: distrib_left mult_1_right)?; linarith)\<close> th1) th2)
+  end;
 
 fun cancel_rel ctxt ct =
   (case Thm.term_of ct of
@@ -1212,20 +1354,33 @@ fun cancel_rel ctxt ct =
       if (is_intrel_type (fastype_of r) orelse c = \<^const_name>\<open>Rings.dvd\<close>) andalso
         (has_var L1 orelse has_var L2)
       then
-        let val g = lin_gcd (lin_gcd 0 L1) L2 in
-          if g <= 1 then
-            NONE
-          else
-            let
-              val ck = Thm.cterm_of ctxt (HOLogic.mk_numeral g);
-              val cg = Thm.apply \<^cterm>\<open>numeral :: num \<Rightarrow> int\<close> ck;
-              val ca = Thm.cterm_of ctxt (lin_div g L1);
-              val cb = Thm.cterm_of ctxt (lin_div g L2);
-              val th1 = Thm.symmetric (mult_lin_conv cg ca);
-              val th2 = Thm.symmetric (mult_lin_conv cg cb);
-              val th = Thm.combination (Thm.combination (Thm.reflexive (Thm.dest_fun2 ct)) th1) th2;
-            in SOME (Thm.transitive th (cancel_lemma c ck ca cb)) end
-        end
+        if c = \<^const_name>\<open>Orderings.less\<close> orelse c = \<^const_name>\<open>Orderings.less_eq\<close> then
+          let val g = coeff_gcd (coeff_gcd 0 L1) L2 in
+            if g <= 1 then
+              NONE
+            else
+              let
+                val k1 = lin_const L1;
+                val k2 = lin_const L2;
+              in
+                if k1 mod g = 0 then
+                  if k2 mod g = 0 then
+                    SOME (cancel ctxt c g ct L1 L2)
+                  else
+                    SOME (tighten_right ctxt c g k2 ct L1 L2)
+                else if k2 mod g = 0 then
+                  SOME (tighten_left ctxt c g k1 ct L1 L2)
+                else
+                  NONE
+              end
+          end
+        else
+          let val g = lin_gcd (lin_gcd 0 L1) L2 in
+            if g <= 1 then
+              NONE
+            else
+              SOME (cancel ctxt c g ct L1 L2)
+          end
       else
         NONE
   | _ => NONE)
