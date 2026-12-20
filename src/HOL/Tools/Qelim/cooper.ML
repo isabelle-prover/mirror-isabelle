@@ -144,6 +144,70 @@ fun ground_atom_conv ctxt ct =
         eval_simp_conv ctxt ct
   | _ => eval_simp_conv ctxt ct);
 
+(* d dvd t == False for a linear term t in normal form, e.g. 4 dvd 2 * x + 1, if the gcd g of d and
+   the coefficients of t does not divide the constant k of t: d dvd t implies g dvd t, which is
+   equivalent to g dvd k *)
+
+local
+
+(* the gcd of g and the coefficients of a linear term in normal form, and its constant *)
+fun coeff_gcd g \<^Const_>\<open>plus _ for \<^Const_>\<open>times _ for c _\<close> r\<close> =
+      if is_normal_number c then coeff_gcd (Integer.gcd g (dest_number c)) r else NONE
+  | coeff_gcd g k = if is_normal_number k then SOME (g, dest_number k) else NONE;
+
+(* th: g dvd t0 == g dvd t, where g divides the coefficients of t0 before t; extended to
+   g dvd t0 == False, since g does not divide the constant; tail-recursive *)
+fun dvd_constant cg th =
+  let val ct = Thm.dest_arg (Thm.rhs_of th) in
+    (case Thm.term_of ct of
+      \<^Const_>\<open>plus _ for _ _\<close> =>
+        let
+          val (ccx, cr) = Thm.dest_binop ct;
+          val (cc, cx) = Thm.dest_binop ccx;
+          val th' =
+            Thm.implies_elim
+              \<^instantiate>\<open>g = cg and c = cc and x = cx and r = cr in
+                lemma \<open>(g dvd c) \<equiv> True \<Longrightarrow> (g dvd c * x + r) \<equiv> (g dvd r)\<close>
+                  for g c x r :: int
+                by (unfold atomize_eq) (simp add: dvd_add_right_iff dvd_mult2)\<close>
+              (int_dvd_conv cg cc);
+        in dvd_constant cg (Thm.transitive th th') end
+    | _ => Thm.transitive th (int_dvd_conv cg ct))
+  end;
+
+in
+
+fun dvd_gcd_false ct =
+  (case Thm.term_of ct of
+    \<^Const_>\<open>dvd \<^Type>\<open>int\<close> for d t\<close> =>
+      if is_normal_number d andalso dest_number d > 1 then
+        (case coeff_gcd (dest_number d) t of
+          SOME (g, k) =>
+            if g > 1 andalso k mod g <> 0 then
+              let
+                val (cd, ct') = Thm.dest_binop ct;
+                val cg = Numeral.mk_cnumber \<^ctyp>\<open>int\<close> g;
+                val cgt = \<^instantiate>\<open>g = cg and t = ct' in cterm \<open>g dvd t\<close> for g t :: int\<close>;
+              in
+                SOME
+                  (Thm.implies_elim
+                    (Thm.implies_elim
+                      \<^instantiate>\<open>g = cg and d = cd and t = ct' in
+                        lemma \<open>(g dvd d) \<equiv> True \<Longrightarrow> (g dvd t) \<equiv> False \<Longrightarrow> (d dvd t) \<equiv> False\<close>
+                          for g d t :: int
+                        by (unfold atomize_eq) (auto dest: dvd_trans)\<close>
+                      (int_dvd_conv cg cd))
+                    (dvd_constant cg (Thm.reflexive cgt)))
+              end
+            else
+              NONE
+        | NONE => NONE)
+      else
+        NONE
+  | _ => NONE);
+
+end;
+
 (* A == A' for a formula A: if A is a conjunction, disjunction or negation with True or False as an
    operand, A' is A simplified at the top by instantiating the matching lemma, in constant time
    unlike Conv.rewrs_conv; otherwise A' = A *)
@@ -217,7 +281,9 @@ fun inst_atom_conv ctxt ct =
     val rhs = Thm.rhs_of th;
   in
     if Term.exists_subterm is_Free (Thm.term_of rhs) then
-      th
+      (case dvd_gcd_false rhs of
+        SOME th' => Thm.transitive th th'
+      | NONE => th)
     else
       Thm.transitive th (ground_atom_conv ctxt rhs)
   end;
@@ -1139,6 +1205,12 @@ fun one_dvd_true th =
       end
   | _ => th);
 
+(* d dvd t == False by dvd_gcd_false, after the normalization of d dvd t *)
+fun dvd_gcd_false_rule th =
+  (case dvd_gcd_false (Thm.rhs_of th) of
+    SOME th' => Thm.transitive th th'
+  | NONE => th);
+
 fun linearize_conv ctxt vs ct = case Thm.term_of ct of
   Const(\<^const_name>\<open>Rings.dvd\<close>,_)$_$_ =>
   let
@@ -1158,7 +1230,7 @@ fun linearize_conv ctxt vs ct = case Thm.term_of ct of
        Conv.fconv_rule (Conv.arg_conv (Conv.rewr_conv @{thm dvd_0_left_iff [THEN eq_reflection]}
          then_conv linearize_conv ctxt vs)) th
      else
-     one_dvd_true (cancel_factor ctxt
+     dvd_gcd_false_rule (one_dvd_true (cancel_factor ctxt
      let
        val dth =
          case perhaps_number (Thm.term_of d') of
@@ -1177,9 +1249,10 @@ fun linearize_conv ctxt vs ct = case Thm.term_of ct of
                                        (Thm.transitive dth (inst' [d'',t'] dvd_uminus'))
         else dth end
       | _ => dth
-     end)
+     end))
   end
-| Const (\<^const_name>\<open>Not\<close>,_)$(Const(\<^const_name>\<open>Rings.dvd\<close>,_)$_$_) => Conv.arg_conv (linearize_conv ctxt vs) ct
+| Const (\<^const_name>\<open>Not\<close>,_)$(Const(\<^const_name>\<open>Rings.dvd\<close>,_)$_$_) =>
+    (Conv.arg_conv (linearize_conv ctxt vs) then_conv bool_conv) ct
 | t =>
   if is_intrel t then
     let val t' = lin vs t in
