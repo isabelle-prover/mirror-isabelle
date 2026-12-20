@@ -121,20 +121,30 @@ fun is_normal_number t =
 
 local
 
-val bool_conv =
-  @{lemma
-      "(True \<and> P) \<equiv> P"
-      "(P \<and> True) \<equiv> P"
-      "(False \<and> P) \<equiv> False"
-      "(P \<and> False) \<equiv> False"
-      "(True \<or> P) \<equiv> True"
-      "(P \<or> True) \<equiv> True"
-      "(False \<or> P) \<equiv> P"
-      "(P \<or> False) \<equiv> P"
-      "(\<not> True) \<equiv> False" "(\<not> False) \<equiv> True"
-    by simp_all}
-  |> Conv.rewrs_conv
-  |> Conv.try_conv;
+(* A == A' for a formula A: if A is a conjunction, disjunction or negation with True or False as an
+   operand, A' is A simplified at the top by instantiating the matching lemma, in constant time
+   unlike Conv.rewrs_conv; otherwise A' = A *)
+fun bool_conv ct =
+  (case Thm.term_of ct of
+    \<^Const_>\<open>HOL.conj for \<^Const_>\<open>True\<close> _\<close> =>
+      \<^instantiate>\<open>P = \<open>Thm.dest_arg ct\<close> in lemma \<open>(True \<and> P) \<equiv> P\<close> by simp\<close>
+  | \<^Const_>\<open>HOL.conj for \<^Const_>\<open>False\<close> _\<close> =>
+      \<^instantiate>\<open>P = \<open>Thm.dest_arg ct\<close> in lemma \<open>(False \<and> P) \<equiv> False\<close> by simp\<close>
+  | \<^Const_>\<open>HOL.conj for _ \<^Const_>\<open>True\<close>\<close> =>
+      \<^instantiate>\<open>P = \<open>Thm.dest_arg1 ct\<close> in lemma \<open>(P \<and> True) \<equiv> P\<close> by simp\<close>
+  | \<^Const_>\<open>HOL.conj for _ \<^Const_>\<open>False\<close>\<close> =>
+      \<^instantiate>\<open>P = \<open>Thm.dest_arg1 ct\<close> in lemma \<open>(P \<and> False) \<equiv> False\<close> by simp\<close>
+  | \<^Const_>\<open>HOL.disj for \<^Const_>\<open>True\<close> _\<close> =>
+      \<^instantiate>\<open>P = \<open>Thm.dest_arg ct\<close> in lemma \<open>(True \<or> P) \<equiv> True\<close> by simp\<close>
+  | \<^Const_>\<open>HOL.disj for \<^Const_>\<open>False\<close> _\<close> =>
+      \<^instantiate>\<open>P = \<open>Thm.dest_arg ct\<close> in lemma \<open>(False \<or> P) \<equiv> P\<close> by simp\<close>
+  | \<^Const_>\<open>HOL.disj for _ \<^Const_>\<open>True\<close>\<close> =>
+      \<^instantiate>\<open>P = \<open>Thm.dest_arg1 ct\<close> in lemma \<open>(P \<or> True) \<equiv> True\<close> by simp\<close>
+  | \<^Const_>\<open>HOL.disj for _ \<^Const_>\<open>False\<close>\<close> =>
+      \<^instantiate>\<open>P = \<open>Thm.dest_arg1 ct\<close> in lemma \<open>(P \<or> False) \<equiv> P\<close> by simp\<close>
+  | \<^Const_>\<open>Not for \<^Const_>\<open>True\<close>\<close> => @{lemma \<open>(\<not> True) \<equiv> False\<close> by simp}
+  | \<^Const_>\<open>Not for \<^Const_>\<open>False\<close>\<close> => @{lemma \<open>(\<not> False) \<equiv> True\<close> by simp}
+  | _ => Thm.reflexive ct);
 
 val int_le_conv = Numeral_Conv.le_neg_conv \<^ctyp>\<open>int\<close>;
 val int_plus1_conv = Numeral_Conv.plus1_conv \<^ctyp>\<open>int\<close>;
