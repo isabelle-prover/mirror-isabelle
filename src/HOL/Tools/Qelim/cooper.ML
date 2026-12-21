@@ -850,6 +850,61 @@ fun lin (vs as _::_) (Const (\<^const_name>\<open>Not\<close>, _) $ (Const (\<^c
       | t => b$zero$t)
   | lin vs fm = fm;
 
+(* whether t is a variable for lint, i.e. neither a numeral nor an arithmetic operation *)
+fun is_lint_atom t =
+  (case t of
+    \<^Const_>\<open>zero_class.zero _\<close> => false
+  | \<^Const_>\<open>one_class.one _\<close> => false
+  | \<^Const_>\<open>numeral _ for _\<close> => false
+  | \<^Const_>\<open>uminus _ for _\<close> => false
+  | \<^Const_>\<open>plus _ for _ _\<close> => false
+  | \<^Const_>\<open>minus _ for _ _\<close> => false
+  | \<^Const_>\<open>times _ for _ _\<close> => false
+  | _ => true);
+
+(* whether c is a positive numeral in normal form *)
+fun is_pos_normal_number c =
+  (case c of
+    \<^Const_>\<open>one_class.one _\<close> => true
+  | \<^Const_>\<open>numeral _ for \<^Const_>\<open>Num.One\<close>\<close> => false
+  | \<^Const_>\<open>numeral _ for _\<close> => true
+  | _ => false);
+
+(* whether lint vs t = t for a sum t: t is c * v + r with a numeral c <> 0 in normal form, a
+   variable v, and r a numeral in normal form or such a sum whose variable comes later in vs *)
+fun is_lint_sum vs \<^Const_>\<open>plus _ for \<^Const_>\<open>times _ for c v\<close> r\<close> =
+      is_normal_number c andalso not (c aconv zero) andalso is_lint_atom v andalso
+        (case r of
+          \<^Const_>\<open>plus _ for \<^Const_>\<open>times _ for _ v'\<close> _\<close> =>
+            earlier vs v v' andalso is_lint_sum vs r
+        | _ => is_normal_number r)
+  | is_lint_sum _ _ = false;
+
+(* whether lint vs t = t, without computing lint vs t *)
+fun is_lint vs t = is_lint_sum vs t orelse is_number t;
+
+(* whether lin vs t = t for an atom t, without computing lin vs t: the linear term is in normal
+   form with numerals in normal form, and the summand with the first variable x of vs is alone on
+   the side where its coefficient is positive *)
+fun is_lin [] _ = true
+  | is_lin (vs as x :: _) t =
+      let
+        fun is_lead \<^Const_>\<open>times _ for c y\<close> = y aconv x andalso is_pos_normal_number c
+          | is_lead _ = false;
+        fun is_rest (u as \<^Const_>\<open>plus _ for \<^Const_>\<open>times _ for _ y\<close> _\<close>) =
+              not (y aconv x) andalso is_lint_sum vs u
+          | is_rest u = is_normal_number u;
+      in
+        (case t of
+          \<^Const_>\<open>Not for \<^Const_>\<open>less _ for _ _\<close>\<close> => false
+        | \<^Const_>\<open>Not for \<^Const_>\<open>less_eq _ for _ _\<close>\<close> => false
+        | \<^Const_>\<open>Not for u\<close> => is_lin vs u
+        | \<^Const_>\<open>HOL.eq _ for s u\<close> => (s aconv zero orelse is_lead s) andalso is_rest u
+        | _ $ s $ u =>
+            (s aconv zero orelse is_lead s) andalso is_rest u orelse is_lead u andalso is_rest s
+        | _ => true)
+      end;
+
 fun is_intrel_type T = T = \<^typ>\<open>int => int => bool\<close>;
 
 fun is_intrel (b$_$_) = is_intrel_type (fastype_of b)
@@ -890,12 +945,12 @@ fun neg_linear_conv ct =
       end
   | _ => neg_numeral_conv ct);
 
-(* SOME (~ A == t') for an order atom A in normal form and the normal form t' of ~ A computed by
-   lin, with dedicated lemmas; NONE if they do not yield t' *)
+(* SOME (~ A == t') for an order atom A in normal form and the normal form t' = lin vs (~ A), with
+   dedicated lemmas; NONE if they do not yield t' *)
 
-fun negated_atom_conv ct t' =
+fun negated_atom_conv vs ct =
   let
-    fun check th = if Thm.term_of (Thm.rhs_of th) aconv t' then SOME th else NONE;
+    fun check th = if is_lin vs (Thm.term_of (Thm.rhs_of th)) then SOME th else NONE;
     fun is_zero cs = (case Thm.term_of cs of \<^Const_>\<open>zero_class.zero _\<close> => true | _ => false);
     fun neg_rhs th = Conv.fconv_rule (Conv.arg_conv (Conv.arg_conv neg_linear_conv)) th;
   in
@@ -1104,7 +1159,7 @@ fun lin_term_conv vs ct =
   end;
 
 fun lint_conv vs ct =
-  if lint vs (Thm.term_of ct) aconv Thm.term_of ct then
+  if is_lint vs (Thm.term_of ct) then
     Thm.reflexive ct
   else
     lin_term_conv vs ct;
@@ -1592,15 +1647,13 @@ fun linearize_conv ctxt vs ct = case Thm.term_of ct of
     (Conv.arg_conv (linearize_conv ctxt vs) then_conv bool_conv) ct
 | t =>
   if is_intrel t then
-    let val t' = lin vs t in
-      gcd_false_rule (cancel_factor ctxt
-        (if t' aconv t then
-          Thm.reflexive ct
-        else
-          (case negated_atom_conv ct t' of
-            SOME th => th
-          | NONE => lin_atom_conv ctxt vs ct)))
-    end
+    gcd_false_rule (cancel_factor ctxt
+      (if is_lin vs t then
+        Thm.reflexive ct
+      else
+        (case negated_atom_conv vs ct of
+          SOME th => th
+        | NONE => lin_atom_conv ctxt vs ct)))
   else
     Thm.reflexive ct;
 
