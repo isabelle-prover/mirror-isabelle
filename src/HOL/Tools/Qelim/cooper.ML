@@ -2768,17 +2768,16 @@ fun splits_tac ctxt = simp_tac (put_simpset splits_ss ctxt);
 
 end;
 
-fun core_tac ctxt = CSUBGOAL (fn (p, i) =>
-  let
-    val cpth =
-      if Config.get ctxt quick_and_dirty then
-        oracle (ctxt, Envir.beta_norm (Envir.eta_long [] (Thm.term_of (Thm.dest_arg p))))
-      else
-        Conv.arg_conv (conv ctxt) p;
-    val p' = Thm.rhs_of cpth;
-    val th = Thm.implies_intr p' (Thm.equal_elim (Thm.symmetric cpth) (Thm.assume p'));
-  in resolve_tac ctxt [th] i end
-  handle COOPER _ => no_tac);
+(* Trueprop P == Trueprop P' for P == P' by conv, or by the oracle with quick_and_dirty *)
+fun core_conv ctxt p =
+  if Config.get ctxt quick_and_dirty then
+    oracle (ctxt, Envir.beta_norm (Envir.eta_long [] (Thm.term_of (Thm.dest_arg p))))
+  else
+    Conv.arg_conv (conv ctxt) p;
+
+fun core_tac ctxt i st =
+  CONVERSION (core_conv ctxt) i st
+  handle COOPER _ => Seq.empty;
 
 fun finish_tac ctxt q = SUBGOAL (fn (_, i) =>
   (if q then I else TRY) (resolve_tac ctxt [TrueI] i));
