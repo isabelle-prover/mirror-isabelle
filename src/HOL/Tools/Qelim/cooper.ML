@@ -59,13 +59,13 @@ val get = Data.get o Context.Proof;
 
 fun add ts = Thm.declaration_attribute (fn th => fn context =>
   context |> Data.map (fn (ss, ts') =>
-     (Simplifier.simpset_map (Context.proof_of context) (Simplifier.add_simp th) ss,
-      merge (op aconv) (ts', ts))))
+    (Simplifier.simpset_map (Context.proof_of context) (Simplifier.add_simp th) ss,
+     merge (op aconv) (ts', ts))));
 
 fun del ts = Thm.declaration_attribute (fn th => fn context =>
   context |> Data.map (fn (ss, ts') =>
-     (Simplifier.simpset_map (Context.proof_of context) (Simplifier.del_simp th) ss,
-      subtract (op aconv) ts' ts)))
+    (Simplifier.simpset_map (Context.proof_of context) (Simplifier.del_simp th) ss,
+     subtract (op aconv) ts' ts)));
 
 val simp_thms_ss =
   HOL_basic_ss
@@ -77,23 +77,23 @@ val FWD = Drule.implies_elim_list;
 val true_tm = \<^cterm>\<open>True\<close>;
 val false_tm = \<^cterm>\<open>False\<close>;
 val presburger_ss = (*TODO: avoid arbitrary starting point for simpset*)
-  \<^context> |> Simplifier.add_simps @{thms zdvd1_eq} |> Simplifier.del_simps @{thms disj_not1}
-  |> Simplifier.simpset_of
+  \<^context>
+  |> Simplifier.add_simps @{thms zdvd1_eq}
+  |> Simplifier.del_simps @{thms disj_not1}
+  |> Simplifier.simpset_of;
+
 val lin_ss =
   presburger_ss
   |> Simplifier.simpset_map \<^context>
-    (Simplifier.add_simps @{thms dvd_eq_mod_eq_0 add.assoc [where 'a = int] add.commute [where 'a = int] add.left_commute [where 'a = int]
-      mult.assoc [where 'a = int] mult.commute [where 'a = int] mult.left_commute [where 'a = int]});
+    (Simplifier.add_simps @{thms dvd_eq_mod_eq_0 add.assoc [where 'a = int]
+      add.commute [where 'a = int] add.left_commute [where 'a = int] mult.assoc [where 'a = int]
+      mult.commute [where 'a = int] mult.left_commute [where 'a = int]});
 
-val iT = HOLogic.intT
+val iT = HOLogic.intT;
 val bT = HOLogic.boolT;
 val dest_number = HOLogic.dest_number #> snd;
 val perhaps_number = try dest_number;
 val is_number = can dest_number;
-
-val unity_coeff_ex = Thm.instantiate' [SOME \<^ctyp>\<open>int\<close>] [] @{thm "unity_coeff_ex"};
-
-val [dvd_uminus, dvd_uminus'] = @{thms "uminus_dvd_conv"};
 
 val eval_ss =
   presburger_ss
@@ -567,46 +567,70 @@ fun literals_conv cv =
       | _ => cv ct);
   in conv end;
 
-(* recognising cterm without moving to terms *)
+(* the shape of a formula in NNF with respect to the variable x: a conjunction or disjunction, an
+   atom of one of the normal forms of lin with x as its leading variable, or Nox otherwise *)
 
-datatype fm = And of cterm*cterm| Or of cterm*cterm| Eq of cterm | NEq of cterm
-            | Lt of cterm | Le of cterm | Gt of cterm | Ge of cterm
-            | Dvd of cterm*cterm | NDvd of cterm*cterm | Nox
+datatype fm =
+  And of cterm * cterm | Or of cterm * cterm | Eq of cterm | NEq of cterm | Lt of cterm |
+  Le of cterm | Gt of cterm | Ge of cterm | Dvd of cterm * cterm | NDvd of cterm * cterm | Nox;
 
 fun whatis x ct =
-( case Thm.term_of ct of
-  Const(\<^const_name>\<open>HOL.conj\<close>,_)$_$_ => And (Thm.dest_binop ct)
-| Const (\<^const_name>\<open>HOL.disj\<close>,_)$_$_ => Or (Thm.dest_binop ct)
-| Const (\<^const_name>\<open>HOL.eq\<close>,_)$y$_ => if Thm.term_of x aconv y then Eq (Thm.dest_arg ct) else Nox
-| Const (\<^const_name>\<open>Not\<close>,_) $ (Const (\<^const_name>\<open>HOL.eq\<close>,_)$y$_) =>
-  if Thm.term_of x aconv y then NEq (funpow 2 Thm.dest_arg ct) else Nox
-| Const (\<^const_name>\<open>Orderings.less\<close>, _) $ y$ z =>
-   if Thm.term_of x aconv y then Lt (Thm.dest_arg ct)
-   else if Thm.term_of x aconv z then Gt (Thm.dest_arg1 ct) else Nox
-| Const (\<^const_name>\<open>Orderings.less_eq\<close>, _) $ y $ z =>
-   if Thm.term_of x aconv y then Le (Thm.dest_arg ct)
-   else if Thm.term_of x aconv z then Ge (Thm.dest_arg1 ct) else Nox
-| Const (\<^const_name>\<open>Rings.dvd\<close>,_)$_$(Const(\<^const_name>\<open>Groups.plus\<close>,_)$y$_) =>
-   if Thm.term_of x aconv y then Dvd (Thm.dest_binop ct ||> Thm.dest_arg) else Nox
-| Const (\<^const_name>\<open>Not\<close>,_) $ (Const (\<^const_name>\<open>Rings.dvd\<close>,_)$_$(Const(\<^const_name>\<open>Groups.plus\<close>,_)$y$_)) =>
-   if Thm.term_of x aconv y then
-   NDvd (Thm.dest_binop (Thm.dest_arg ct) ||> Thm.dest_arg) else Nox
-| _ => Nox)
+  let val tx = Thm.term_of x in
+    (case Thm.term_of ct of
+      \<^Const_>\<open>HOL.conj for _ _\<close> => And (Thm.dest_binop ct)
+    | \<^Const_>\<open>HOL.disj for _ _\<close> => Or (Thm.dest_binop ct)
+    | \<^Const_>\<open>HOL.eq _ for y _\<close> =>
+        if tx aconv y then
+          Eq (Thm.dest_arg ct)
+        else
+          Nox
+    | \<^Const_>\<open>Not for \<^Const_>\<open>HOL.eq _ for y _\<close>\<close> =>
+        if tx aconv y then
+          NEq (Thm.dest_arg (Thm.dest_arg ct))
+        else
+          Nox
+    | \<^Const_>\<open>less _ for y z\<close> =>
+        if tx aconv y then
+          Lt (Thm.dest_arg ct)
+        else if tx aconv z then
+          Gt (Thm.dest_arg1 ct)
+        else
+          Nox
+    | \<^Const_>\<open>less_eq _ for y z\<close> =>
+        if tx aconv y then
+          Le (Thm.dest_arg ct)
+        else if tx aconv z then
+          Ge (Thm.dest_arg1 ct)
+        else
+          Nox
+    | \<^Const_>\<open>dvd _ for _ \<^Const_>\<open>plus _ for y _\<close>\<close> =>
+        if tx aconv y then
+          let val (cd, cs) = Thm.dest_binop ct in Dvd (cd, Thm.dest_arg cs) end
+        else
+          Nox
+    | \<^Const_>\<open>Not for \<^Const_>\<open>dvd _ for _ \<^Const_>\<open>plus _ for y _\<close>\<close>\<close> =>
+        if tx aconv y then
+          let val (cd, cs) = Thm.dest_binop (Thm.dest_arg ct) in NDvd (cd, Thm.dest_arg cs) end
+        else
+          Nox
+    | _ => Nox)
+  end
   handle CTERM _ => Nox;
 
-val inst' = fn cts => Thm.instantiate' [] (map SOME cts);
-val cadd =  \<^cterm>\<open>(+) :: int => _\<close>
-val cmulC =  \<^cterm>\<open>(*) :: int => _\<close>
-val cminus =  \<^cterm>\<open>(-) :: int => _\<close>
-val cone =  \<^cterm>\<open>1 :: int\<close>
-val [addC, mulC, subC] = map Thm.term_of [cadd, cmulC, cminus]
-val [zero, one] = [\<^term>\<open>0 :: int\<close>, \<^term>\<open>1 :: int\<close>];
+val cmulC = \<^cterm>\<open>(*) :: int \<Rightarrow> _\<close>;
+val cone = \<^cterm>\<open>1 :: int\<close>;
+val addC = \<^Const>\<open>plus \<^Type>\<open>int\<close>\<close>;
+val mulC = \<^Const>\<open>times \<^Type>\<open>int\<close>\<close>;
+val subC = \<^Const>\<open>minus \<^Type>\<open>int\<close>\<close>;
+val zero = \<^term>\<open>0 :: int\<close>;
+val one = \<^term>\<open>1 :: int\<close>;
 
 fun numeral1 f n = HOLogic.mk_number iT (f (dest_number n));
 fun numeral2 f m n = HOLogic.mk_number iT (f (dest_number m) (dest_number n));
 
-val [minus1,plus1] =
-    map (fn c => fn t => Thm.apply (Thm.apply c t) cone) [cminus,cadd];
+(* t - 1 and t + 1 *)
+fun minus1 ct = Thm.apply (Thm.apply \<^cterm>\<open>(-) :: int \<Rightarrow> _\<close> ct) cone;
+fun plus1 ct = Thm.apply (Thm.apply \<^cterm>\<open>(+) :: int \<Rightarrow> _\<close> ct) cone;
 
 (* Proofs for Cooper's theorem, for a fixed x: The proofs for a formula p are combined from those
    for its subformulas by propositional rules. Abstracting over x only once, at the end, avoids
@@ -775,80 +799,110 @@ fun cooper_pinf (x, p) D S dp dvd inS =
 
 end;
 
-    (* Canonical linear form for terms, formulae etc.. *)
-fun provelin ctxt t = Goal.prove ctxt [] [] t
-  (fn _ => EVERY [simp_tac (put_simpset lin_ss ctxt) 1, TRY (Lin_Arith.tac ctxt 1)]);
-fun linear_cmul 0 tm = zero
+(* linear normal forms as terms: lint for linear terms and lin for atoms; they specify the normal
+   forms that the conversions below prove with dedicated lemmas, and the fallback of lin_atom_conv
+   proves them with the simplifier and the arithmetic prover *)
+
+fun provelin ctxt t =
+  Goal.prove ctxt [] [] t
+    (fn _ => EVERY [simp_tac (put_simpset lin_ss ctxt) 1, TRY (Lin_Arith.tac ctxt 1)]);
+
+fun linear_cmul 0 _ = zero
   | linear_cmul n tm =
       if is_number tm then
         numeral1 (fn m => n * m) tm
       else
         (case tm of
-          Const (\<^const_name>\<open>Groups.plus\<close>, _) $ a $ b =>
-            addC $ linear_cmul n a $ linear_cmul n b
-        | Const (\<^const_name>\<open>Groups.times\<close>, _) $ c $ x => mulC $ numeral1 (fn m => n * m) c $ x
-        | Const (\<^const_name>\<open>Groups.minus\<close>, _) $ a $ b =>
-            subC $ linear_cmul n a $ linear_cmul n b
-        | (m as Const (\<^const_name>\<open>Groups.uminus\<close>, _)) $ a => m $ linear_cmul n a
+          \<^Const_>\<open>plus _ for a b\<close> => addC $ linear_cmul n a $ linear_cmul n b
+        | \<^Const_>\<open>times _ for c x\<close> => mulC $ numeral1 (fn m => n * m) c $ x
+        | \<^Const_>\<open>minus _ for a b\<close> => subC $ linear_cmul n a $ linear_cmul n b
+        | \<^Const_>\<open>uminus T for a\<close> => \<^Const>\<open>uminus T\<close> $ linear_cmul n a
         | _ => numeral1 (fn m => n * m) tm);
-fun earlier [] x y = false
-  | earlier (h::t) x y =
-    if h aconv y then false else if h aconv x then true else earlier t x y;
 
-fun linear_add vars tm1 tm2 = case (tm1, tm2) of
-    (Const (\<^const_name>\<open>Groups.plus\<close>, _) $ (Const (\<^const_name>\<open>Groups.times\<close>, _) $ c1 $ x1) $ r1,
-    Const (\<^const_name>\<open>Groups.plus\<close>, _) $ (Const (\<^const_name>\<open>Groups.times\<close>, _) $ c2 $ x2) $ r2) =>
-   if x1 = x2 then
-     let val c = numeral2 Integer.add c1 c2
-      in if c = zero then linear_add vars r1 r2
-         else addC$(mulC$c$x1)$(linear_add vars r1 r2)
-     end
-     else if earlier vars x1 x2 then addC $ (mulC $ c1 $ x1) $ linear_add vars r1 tm2
-   else addC $ (mulC $ c2 $ x2) $ linear_add vars tm1 r2
- | (Const (\<^const_name>\<open>Groups.plus\<close>, _) $ (Const (\<^const_name>\<open>Groups.times\<close>, _) $ c1 $ x1) $ r1, _) =>
+(* whether x comes before y in vars, where y does not come before x *)
+fun earlier [] _ _ = false
+  | earlier (h :: t) x y =
+      if h aconv y then
+        false
+      else if h aconv x then
+        true
+      else
+        earlier t x y;
+
+fun linear_add vars
+      (tm1 as \<^Const_>\<open>plus _ for \<^Const_>\<open>times _ for c1 x1\<close> r1\<close>)
+      (tm2 as \<^Const_>\<open>plus _ for \<^Const_>\<open>times _ for c2 x2\<close> r2\<close>) =
+      if x1 = x2 then
+        let val c = numeral2 Integer.add c1 c2 in
+          if c = zero then
+            linear_add vars r1 r2
+          else
+            addC $ (mulC $ c $ x1) $ linear_add vars r1 r2
+        end
+      else if earlier vars x1 x2 then
+        addC $ (mulC $ c1 $ x1) $ linear_add vars r1 tm2
+      else
+        addC $ (mulC $ c2 $ x2) $ linear_add vars tm1 r2
+  | linear_add vars \<^Const_>\<open>plus _ for \<^Const_>\<open>times _ for c1 x1\<close> r1\<close> tm2 =
       addC $ (mulC $ c1 $ x1) $ linear_add vars r1 tm2
- | (_, Const (\<^const_name>\<open>Groups.plus\<close>, _) $ (Const (\<^const_name>\<open>Groups.times\<close>, _) $ c2 $ x2) $ r2) =>
+  | linear_add vars tm1 \<^Const_>\<open>plus _ for \<^Const_>\<open>times _ for c2 x2\<close> r2\<close> =
       addC $ (mulC $ c2 $ x2) $ linear_add vars tm1 r2
- | (_, _) => numeral2 Integer.add tm1 tm2;
+  | linear_add _ tm1 tm2 = numeral2 Integer.add tm1 tm2;
 
 fun linear_neg tm = linear_cmul ~1 tm;
 fun linear_sub vars tm1 tm2 = linear_add vars tm1 (linear_neg tm2);
 
-fun lint vars tm =  if is_number tm then tm  else case tm of
-  Const (\<^const_name>\<open>Groups.uminus\<close>, _) $ t => linear_neg (lint vars t)
-| Const (\<^const_name>\<open>Groups.plus\<close>, _) $ s $ t => linear_add vars (lint vars s) (lint vars t)
-| Const (\<^const_name>\<open>Groups.minus\<close>, _) $ s $ t => linear_sub vars (lint vars s) (lint vars t)
-| Const (\<^const_name>\<open>Groups.times\<close>, _) $ s $ t =>
-  let val s' = lint vars s
-      val t' = lint vars t
-  in case perhaps_number s' of SOME n => linear_cmul n t'
-   | NONE => (case perhaps_number t' of SOME n => linear_cmul n s'
-   | NONE => raise COOPER "lint: not linear")
-  end
- | _ => addC $ (mulC $ one $ tm) $ zero;
+fun lint vars (tm as \<^Const_>\<open>uminus _ for t\<close>) =
+      if is_number t then
+        tm
+      else
+        linear_neg (lint vars t)
+  | lint vars \<^Const_>\<open>plus _ for s t\<close> = linear_add vars (lint vars s) (lint vars t)
+  | lint vars \<^Const_>\<open>minus _ for s t\<close> = linear_sub vars (lint vars s) (lint vars t)
+  | lint vars \<^Const_>\<open>times _ for s t\<close> =
+      let
+        val s' = lint vars s;
+        val t' = lint vars t;
+      in
+        (case perhaps_number s' of
+          SOME n => linear_cmul n t'
+        | NONE =>
+            (case perhaps_number t' of
+              SOME n => linear_cmul n s'
+            | NONE => raise COOPER "lint: not linear"))
+      end
+  | lint _ tm =
+      if is_number tm then
+        tm
+      else
+        addC $ (mulC $ one $ tm) $ zero;
 
-fun lin (vs as _::_) (Const (\<^const_name>\<open>Not\<close>, _) $ (Const (\<^const_name>\<open>Orderings.less\<close>, T) $ s $ t)) =
-    lin vs (Const (\<^const_name>\<open>Orderings.less_eq\<close>, T) $ t $ s)
-  | lin (vs as _::_) (Const (\<^const_name>\<open>Not\<close>,_) $ (Const(\<^const_name>\<open>Orderings.less_eq\<close>, T) $ s $ t)) =
-    lin vs (Const (\<^const_name>\<open>Orderings.less\<close>, T) $ t $ s)
-  | lin vs (Const (\<^const_name>\<open>Not\<close>,T)$t) = Const (\<^const_name>\<open>Not\<close>,T)$ (lin vs t)
-  | lin (vs as _::_) (Const(\<^const_name>\<open>Rings.dvd\<close>,_)$d$t) =
-    HOLogic.mk_binrel \<^const_name>\<open>Rings.dvd\<close> (numeral1 abs d, lint vs t)
-  | lin (vs as x::_) ((b as Const(\<^const_name>\<open>HOL.eq\<close>,_))$s$t) =
-     (case lint vs (subC$t$s) of
-      (t as _$(m$c$y)$r) =>
-        if x <> y then b$zero$t
-        else if dest_number c < 0 then b$(m$(numeral1 ~ c)$y)$r
-        else b$(m$c$y)$(linear_neg r)
-      | t => b$zero$t)
-  | lin (vs as x::_) (b$s$t) =
-     (case lint vs (subC$t$s) of
-      (t as _$(m$c$y)$r) =>
-        if x <> y then b$zero$t
-        else if dest_number c < 0 then b$(m$(numeral1 ~ c)$y)$r
-        else b$(linear_neg r)$(m$c$y)
-      | t => b$zero$t)
-  | lin vs fm = fm;
+fun lin [] fm = fm
+  | lin (vs as x :: _) fm =
+      let
+        fun lin_rel is_eq b s t =
+          (case lint vs (subC $ t $ s) of
+            t' as \<^Const_>\<open>plus _ for \<^Const_>\<open>times _ for c y\<close> r\<close> =>
+              if x <> y then
+                b $ zero $ t'
+              else if dest_number c < 0 then
+                b $ (mulC $ numeral1 ~ c $ y) $ r
+              else if is_eq then
+                b $ (mulC $ c $ y) $ linear_neg r
+              else
+                b $ linear_neg r $ (mulC $ c $ y)
+          | t' => b $ zero $ t');
+      in
+        (case fm of
+          \<^Const_>\<open>Not for \<^Const_>\<open>less T for s t\<close>\<close> => lin vs (\<^Const>\<open>less_eq T\<close> $ t $ s)
+        | \<^Const_>\<open>Not for \<^Const_>\<open>less_eq T for s t\<close>\<close> => lin vs (\<^Const>\<open>less T\<close> $ t $ s)
+        | \<^Const_>\<open>Not for t\<close> => \<^Const>\<open>Not\<close> $ lin vs t
+        | \<^Const_>\<open>dvd _ for d t\<close> =>
+            HOLogic.mk_binrel \<^const_name>\<open>Rings.dvd\<close> (numeral1 abs d, lint vs t)
+        | \<^Const_>\<open>HOL.eq _ for s t\<close> => lin_rel true (Term.head_of fm) s t
+        | b $ s $ t => lin_rel false b s t
+        | _ => fm)
+      end;
 
 (* whether t is a variable for lint, i.e. neither a numeral nor an arithmetic operation *)
 fun is_lint_atom t =
@@ -905,10 +959,10 @@ fun is_lin [] _ = true
         | _ => true)
       end;
 
-fun is_intrel_type T = T = \<^typ>\<open>int => int => bool\<close>;
+fun is_intrel_type T = T = \<^typ>\<open>int \<Rightarrow> int \<Rightarrow> bool\<close>;
 
-fun is_intrel (b$_$_) = is_intrel_type (fastype_of b)
-  | is_intrel (\<^term>\<open>Not\<close>$(b$_$_)) = is_intrel_type (fastype_of b)
+fun is_intrel \<^Const_>\<open>Not for \<open>b $ _ $ _\<close>\<close> = is_intrel_type (fastype_of b)
+  | is_intrel (b $ _ $ _) = is_intrel_type (fastype_of b)
   | is_intrel _ = false;
 
 fun neg_numeral_conv ct =
@@ -1605,143 +1659,168 @@ fun dvd_mod_conv _ [] _ = NONE
 
 end;
 
-fun linearize_conv ctxt vs ct = case Thm.term_of ct of
-  Const(\<^const_name>\<open>Rings.dvd\<close>,_)$_$_ =>
-  let
-    val th0 = Conv.binop_conv (lint_conv vs) ct
-    (* the divisor in normal form, as expected by the numeral arithmetic *)
-    val th =
-      if is_normal_number (Thm.term_of (Thm.dest_arg1 (Thm.rhs_of th0))) then
-        th0
+fun linearize_conv ctxt vs ct =
+  (case Thm.term_of ct of
+    \<^Const_>\<open>dvd _ for _ _\<close> =>
+      let
+        val th0 = Conv.binop_conv (lint_conv vs) ct;
+        (* the divisor in normal form, as expected by the numeral arithmetic *)
+        val th =
+          if is_normal_number (Thm.term_of (Thm.dest_arg1 (Thm.rhs_of th0))) then
+            th0
+          else
+            Conv.fconv_rule (Conv.arg_conv (Conv.arg1_conv norm_number_conv)) th0;
+        val (cd, ct') = Thm.dest_binop (Thm.rhs_of th);
+        val d = Thm.term_of cd;
+      in
+        if is_number d andalso is_number (Thm.term_of ct') then
+          Thm.transitive th
+            ((Conv.arg_conv norm_number_conv then_conv ground_atom_conv ctxt) (Thm.rhs_of th))
+        else if d aconv zero then
+          let
+            val th' =
+              Thm.transitive th
+                \<^instantiate>\<open>t = ct' in lemma \<open>0 dvd t \<equiv> t = 0\<close> for t :: int by simp\<close>;
+          in Thm.transitive th' (linearize_conv ctxt vs (Thm.rhs_of th')) end
+        else
+          let
+            val dth =
+              (case perhaps_number d of
+                SOME n =>
+                  if n < 0 then
+                    Conv.fconv_rule (Conv.arg_conv (Conv.arg1_conv norm_number_conv))
+                      (Thm.transitive th
+                        \<^instantiate>\<open>d = cd and t = ct' in
+                          lemma \<open>d dvd t \<equiv> - d dvd t\<close> for d t :: int by simp\<close>)
+                    handle TERM _ => th
+                  else
+                    th
+              | NONE => raise COOPER "linearize_conv: not linear");
+            val rth =
+              (case dvd_mod_conv ctxt vs (Thm.rhs_of dth) of
+                SOME th' => Thm.transitive dth th'
+              | NONE => dth);
+            (* the leading coefficient made positive *)
+            val pth =
+              (case Thm.term_of (Thm.rhs_of rth) of
+                \<^Const_>\<open>dvd _ for _ \<^Const_>\<open>plus _ for \<^Const_>\<open>times _ for c _\<close> _\<close>\<close> =>
+                  if dest_number c < 0 then
+                    let val (cd', ct'') = Thm.dest_binop (Thm.rhs_of rth) in
+                      Conv.fconv_rule (Conv.arg_conv (Conv.arg_conv (lint_conv vs)))
+                        (Thm.transitive rth
+                          \<^instantiate>\<open>d = cd' and t = ct'' in
+                            lemma \<open>d dvd t \<equiv> d dvd - t\<close> for d t :: int by simp\<close>)
+                    end
+                  else
+                    rth
+              | _ => rth);
+          in gcd_false_rule (one_dvd_true (cancel_factor ctxt pth)) end
+      end
+  | \<^Const_>\<open>Not for \<^Const_>\<open>dvd _ for _ _\<close>\<close> =>
+      (Conv.arg_conv (linearize_conv ctxt vs) then_conv bool_conv) ct
+  | t =>
+      if is_intrel t then
+        gcd_false_rule (cancel_factor ctxt
+          (if is_lin vs t then
+            Thm.reflexive ct
+          else
+            (case negated_atom_conv vs ct of
+              SOME th => th
+            | NONE => lin_atom_conv ctxt vs ct)))
       else
-        Conv.fconv_rule (Conv.arg_conv (Conv.arg1_conv norm_number_conv)) th0
-    val (d',t') = Thm.dest_binop (Thm.rhs_of th)
-    val (dt',tt') = (Thm.term_of d', Thm.term_of t')
-  in if is_number dt' andalso is_number tt'
-     then
-       Thm.transitive th
-         ((Conv.arg_conv norm_number_conv then_conv ground_atom_conv ctxt) (Thm.rhs_of th))
-     else if dt' aconv zero
-     then
-       let
-         val th' =
-           Thm.transitive th
-             \<^instantiate>\<open>t = t' in lemma \<open>0 dvd t \<equiv> t = 0\<close> for t :: int by simp\<close>;
-       in Thm.transitive th' (linearize_conv ctxt vs (Thm.rhs_of th')) end
-     else
-     gcd_false_rule (one_dvd_true (cancel_factor ctxt
-     let
-       val dth =
-         case perhaps_number (Thm.term_of d') of
-           SOME d => if d < 0 then
-             (Conv.fconv_rule (Conv.arg_conv (Conv.arg1_conv norm_number_conv))
-                              (Thm.transitive th (inst' [d',t'] dvd_uminus))
-              handle TERM _ => th)
-            else th
-         | NONE => raise COOPER "linearize_conv: not linear"
-      val rth =
-        (case dvd_mod_conv ctxt vs (Thm.rhs_of dth) of
-          SOME th' => Thm.transitive dth th'
-        | NONE => dth)
-     in
-      case Thm.term_of (Thm.rhs_of rth) of
-        \<^Const_>\<open>dvd _ for _ \<^Const_>\<open>plus _ for \<^Const_>\<open>times _ for c _\<close> _\<close>\<close> =>
-        if dest_number c < 0 then
-          let val (d'', t'') = Thm.dest_binop (Thm.rhs_of rth) in
-            Conv.fconv_rule (Conv.arg_conv (Conv.arg_conv (lint_conv vs)))
-              (Thm.transitive rth (inst' [d'', t''] dvd_uminus'))
-          end
-        else rth
-      | _ => rth
-     end))
-  end
-| Const (\<^const_name>\<open>Not\<close>,_)$(Const(\<^const_name>\<open>Rings.dvd\<close>,_)$_$_) =>
-    (Conv.arg_conv (linearize_conv ctxt vs) then_conv bool_conv) ct
-| t =>
-  if is_intrel t then
-    gcd_false_rule (cancel_factor ctxt
-      (if is_lin vs t then
-        Thm.reflexive ct
-      else
-        (case negated_atom_conv vs ct of
-          SOME th => th
-        | NONE => lin_atom_conv ctxt vs ct)))
-  else
-    Thm.reflexive ct;
-
-val dvdc = \<^cterm>\<open>(dvd) :: int => _\<close>;
+        Thm.reflexive ct);
 
 fun unify ctxt q =
- let
-  val (e,(cx,p)) = q |> Thm.dest_comb ||> Thm.dest_abs_global
-  val x = Thm.term_of cx
-  val ins = insert (op = : int * int -> bool)
-  fun h (acc,dacc) t =
-   case Thm.term_of t of
-    Const(s,_)$(Const(\<^const_name>\<open>Groups.times\<close>,_)$c$y)$ _ =>
-    if x aconv y andalso member (op =)
-      [\<^const_name>\<open>HOL.eq\<close>, \<^const_name>\<open>Orderings.less\<close>, \<^const_name>\<open>Orderings.less_eq\<close>] s
-    then (ins (dest_number c) acc,dacc) else (acc,dacc)
-  | Const(s,_)$_$(Const(\<^const_name>\<open>Groups.times\<close>,_)$c$y) =>
-    if x aconv y andalso member (op =)
-       [\<^const_name>\<open>Orderings.less\<close>, \<^const_name>\<open>Orderings.less_eq\<close>] s
-    then (ins (dest_number c) acc, dacc) else (acc,dacc)
-  | Const(\<^const_name>\<open>Rings.dvd\<close>,_)$_$(Const(\<^const_name>\<open>Groups.plus\<close>,_)$(Const(\<^const_name>\<open>Groups.times\<close>,_)$c$y)$_) =>
-    if x aconv y then (acc,ins (dest_number c) dacc) else (acc,dacc)
-  | Const(\<^const_name>\<open>HOL.conj\<close>,_)$_$_ => h (h (acc,dacc) (Thm.dest_arg1 t)) (Thm.dest_arg t)
-  | Const(\<^const_name>\<open>HOL.disj\<close>,_)$_$_ => h (h (acc,dacc) (Thm.dest_arg1 t)) (Thm.dest_arg t)
-  | Const (\<^const_name>\<open>Not\<close>,_)$_ => h (acc,dacc) (Thm.dest_arg t)
-  | _ => (acc, dacc)
-  val (cs,ds) = h ([],[]) p
-  val l = Integer.lcms (union (op =) cs ds)
-  (* a REL b == k * a REL k * b for k > 0, with the products distributed over the linear terms a
-     and b *)
-  fun cv k ct =
-    if k = 1 then
-      Thm.reflexive ct
-    else
+  let
+    val (e, cP) = Thm.dest_comb q;
+    val (cx, p) = Thm.dest_abs_global cP;
+    val x = Thm.term_of cx;
+    val ins = insert (op = : int * int -> bool);
+    (* the coefficients of x in the relations and in the divisibilities *)
+    fun h (acc, dacc) t =
       let
-        val c = #1 (Term.dest_Const (Term.head_of (Thm.term_of ct)));
-        val ck = Thm.cterm_of ctxt (HOLogic.mk_numeral k);
-        val cg = Thm.apply \<^cterm>\<open>numeral :: num \<Rightarrow> int\<close> ck;
-        val (ca, cb) = Thm.dest_binop ct;
-        val th1 = Thm.symmetric (cancel_lemma c ck ca cb);
-        val th2 =
-          Thm.combination (Thm.combination (Thm.reflexive (Thm.dest_fun2 ct)) (mult_lin_conv cg ca))
-            (mult_lin_conv cg cb);
-      in Thm.transitive th1 th2 end
-  fun unit_conv t =
-   case Thm.term_of t of
-   Const(\<^const_name>\<open>HOL.conj\<close>,_)$_$_ => Conv.binop_conv unit_conv t
-  | Const(\<^const_name>\<open>HOL.disj\<close>,_)$_$_ => Conv.binop_conv unit_conv t
-  | Const (\<^const_name>\<open>Not\<close>,_)$_ => Conv.arg_conv unit_conv t
-  | Const(s,_)$(Const(\<^const_name>\<open>Groups.times\<close>,_)$c$y)$ _ =>
-    if x=y andalso member (op =)
-      [\<^const_name>\<open>HOL.eq\<close>, \<^const_name>\<open>Orderings.less\<close>, \<^const_name>\<open>Orderings.less_eq\<close>] s
-    then cv (l div dest_number c) t else Thm.reflexive t
-  | Const(s,_)$_$(Const(\<^const_name>\<open>Groups.times\<close>,_)$c$y) =>
-    if x=y andalso member (op =)
-      [\<^const_name>\<open>Orderings.less\<close>, \<^const_name>\<open>Orderings.less_eq\<close>] s
-    then cv (l div dest_number c) t else Thm.reflexive t
-  | Const(\<^const_name>\<open>Rings.dvd\<close>,_)$_$(Const(\<^const_name>\<open>Groups.plus\<close>,_)$(Const(\<^const_name>\<open>Groups.times\<close>,_)$c$y)$_) =>
-    if x=y then cv (l div dest_number c) t else Thm.reflexive t
-  | _ => Thm.reflexive t
-  val uth = unit_conv p
-  val clt =  Numeral.mk_cnumber \<^ctyp>\<open>int\<close> l
-  val ltx = Thm.apply (Thm.apply cmulC clt) cx
-  val th = Drule.arg_cong_rule e (Thm.abstract_rule (fst (dest_Free x )) cx uth)
-  val th' = inst' [Thm.lambda ltx (Thm.rhs_of uth), clt] unity_coeff_ex
-  val thf = Thm.transitive th
-      (Thm.transitive (Thm.symmetric (Thm.beta_conversion true (Thm.cprop_of th' |> Thm.dest_arg1))) th')
-  val (lth,rth) = Thm.dest_comb (Thm.cprop_of thf) |>> Thm.dest_arg |>> Thm.beta_conversion true
-                  ||> Thm.beta_conversion true |>> Thm.symmetric
- in Thm.transitive (Thm.transitive lth thf) rth end;
+        fun rel c y =
+          if x aconv y then
+            (ins (dest_number c) acc, dacc)
+          else
+            (acc, dacc);
+      in
+        (case Thm.term_of t of
+          \<^Const_>\<open>HOL.eq _ for \<^Const_>\<open>times _ for c y\<close> _\<close> => rel c y
+        | \<^Const_>\<open>less _ for \<^Const_>\<open>times _ for c y\<close> _\<close> => rel c y
+        | \<^Const_>\<open>less_eq _ for \<^Const_>\<open>times _ for c y\<close> _\<close> => rel c y
+        | \<^Const_>\<open>less _ for _ \<^Const_>\<open>times _ for c y\<close>\<close> => rel c y
+        | \<^Const_>\<open>less_eq _ for _ \<^Const_>\<open>times _ for c y\<close>\<close> => rel c y
+        | \<^Const_>\<open>dvd _ for _ \<^Const_>\<open>plus _ for \<^Const_>\<open>times _ for c y\<close> _\<close>\<close> =>
+            if x aconv y then
+              (acc, ins (dest_number c) dacc)
+            else
+              (acc, dacc)
+        | \<^Const_>\<open>HOL.conj for _ _\<close> => h (h (acc, dacc) (Thm.dest_arg1 t)) (Thm.dest_arg t)
+        | \<^Const_>\<open>HOL.disj for _ _\<close> => h (h (acc, dacc) (Thm.dest_arg1 t)) (Thm.dest_arg t)
+        | \<^Const_>\<open>Not for _\<close> => h (acc, dacc) (Thm.dest_arg t)
+        | _ => (acc, dacc))
+      end;
+    val (cs, ds) = h ([], []) p;
+    val l = Integer.lcms (union (op =) cs ds);
+    (* a REL b == k * a REL k * b for k > 0, with the products distributed over the linear terms a
+       and b *)
+    fun cv k ct =
+      if k = 1 then
+        Thm.reflexive ct
+      else
+        let
+          val c = #1 (Term.dest_Const (Term.head_of (Thm.term_of ct)));
+          val ck = Thm.cterm_of ctxt (HOLogic.mk_numeral k);
+          val cg = Thm.apply \<^cterm>\<open>numeral :: num \<Rightarrow> int\<close> ck;
+          val (ca, cb) = Thm.dest_binop ct;
+          val th1 = Thm.symmetric (cancel_lemma c ck ca cb);
+          val th2 =
+            Thm.combination
+              (Thm.combination (Thm.reflexive (Thm.dest_fun2 ct)) (mult_lin_conv cg ca))
+              (mult_lin_conv cg cb);
+        in Thm.transitive th1 th2 end;
+    fun unit_conv t =
+      let
+        fun rel c y =
+          if x = y then
+            cv (l div dest_number c) t
+          else
+            Thm.reflexive t;
+      in
+        (case Thm.term_of t of
+          \<^Const_>\<open>HOL.conj for _ _\<close> => Conv.binop_conv unit_conv t
+        | \<^Const_>\<open>HOL.disj for _ _\<close> => Conv.binop_conv unit_conv t
+        | \<^Const_>\<open>Not for _\<close> => Conv.arg_conv unit_conv t
+        | \<^Const_>\<open>HOL.eq _ for \<^Const_>\<open>times _ for c y\<close> _\<close> => rel c y
+        | \<^Const_>\<open>less _ for \<^Const_>\<open>times _ for c y\<close> _\<close> => rel c y
+        | \<^Const_>\<open>less_eq _ for \<^Const_>\<open>times _ for c y\<close> _\<close> => rel c y
+        | \<^Const_>\<open>less _ for _ \<^Const_>\<open>times _ for c y\<close>\<close> => rel c y
+        | \<^Const_>\<open>less_eq _ for _ \<^Const_>\<open>times _ for c y\<close>\<close> => rel c y
+        | \<^Const_>\<open>dvd _ for _ \<^Const_>\<open>plus _ for \<^Const_>\<open>times _ for c y\<close> _\<close>\<close> => rel c y
+        | _ => Thm.reflexive t)
+      end;
+    val uth = unit_conv p;
+    val clt = Numeral.mk_cnumber \<^ctyp>\<open>int\<close> l;
+    val ltx = Thm.apply (Thm.apply cmulC clt) cx;
+    val th = Drule.arg_cong_rule e (Thm.abstract_rule (#1 (dest_Free x)) cx uth);
+    val th' =
+      \<^instantiate>\<open>P = \<open>Thm.lambda ltx (Thm.rhs_of uth)\<close> and l = clt in
+        lemma \<open>(\<exists>x. P (l * x)) \<equiv> (\<exists>x. l dvd (x + 0) \<and> P x)\<close> for l :: int
+          by (rule unity_coeff_ex)\<close>;
+    val thf =
+      Thm.transitive th
+        (Thm.transitive
+          (Thm.symmetric (Thm.beta_conversion true (Thm.dest_arg1 (Thm.cprop_of th')))) th');
+    val (cl, cr) = Thm.dest_comb (Thm.cprop_of thf);
+    val lth = Thm.symmetric (Thm.beta_conversion true (Thm.dest_arg cl));
+    val rth = Thm.beta_conversion true cr;
+  in Thm.transitive (Thm.transitive lth thf) rth end;
 
 
-val emptyIS = \<^cterm>\<open>{}::int set\<close>;
-val insert_tm = \<^cterm>\<open>insert :: int => _\<close>;
+val emptyIS = \<^cterm>\<open>{} :: int set\<close>;
+val insert_tm = \<^cterm>\<open>insert :: int \<Rightarrow> _\<close>;
 fun mkISet cts = fold_rev (Thm.apply insert_tm #> Thm.apply) cts emptyIS;
-val eqelem_imp_imp = @{thm eqelem_imp_iff} RS iffD1;
 (* EX x. P x == P t if x = t is a conjunct of P x; NONE if there is no such conjunct *)
 
 local
@@ -1783,97 +1862,98 @@ fun true_elim th =
   Thm.equal_elim (Drule.arg_cong_rule \<^cterm>\<open>Trueprop\<close> (Thm.symmetric th)) @{thm TrueI};
 
 fun cooper_conv ctxt vs ct =
-let
-
- val (x,p) = Thm.dest_abs_global (Thm.dest_arg ct)
- val ins = insert (op aconvc)
- fun h t (bacc,aacc,dacc) =
-  case (whatis x t) of
-    And (p,q) => h q (h p (bacc,aacc,dacc))
-  | Or (p,q) => h q  (h p (bacc,aacc,dacc))
-  | Eq t => (ins (minus1 t) bacc,
-             ins (plus1 t) aacc,dacc)
-  | NEq t => (ins t bacc,
-              ins t aacc, dacc)
-  | Lt t => (bacc, ins t aacc, dacc)
-  | Le t => (bacc, ins (plus1 t) aacc,dacc)
-  | Gt t => (ins t bacc, aacc,dacc)
-  | Ge t => (ins (minus1 t) bacc, aacc,dacc)
-  | Dvd (d,_) => (bacc,aacc,insert (op =) (Thm.term_of d |> dest_number) dacc)
-  | NDvd (d,_) => (bacc,aacc,insert (op =) (Thm.term_of d|> dest_number) dacc)
-  | _ => (bacc, aacc, dacc)
- val (b0,a0,ds) = h p ([],[],[])
- val d = Integer.lcms ds
- val cd = Numeral.mk_cnumber \<^ctyp>\<open>int\<close> d
- fun divprop x = true_elim (int_dvd_conv (Numeral.mk_cnumber \<^ctyp>\<open>int\<close> x) cd);
- val dvd =
-   let val tab = fold (fn d => Inttab.update (d, divprop d)) ds Inttab.empty in
-     fn ct => the (Inttab.lookup tab (Thm.term_of ct |> dest_number))
-       handle Option.Option =>
-        (writeln ("dvd: Theorems-Table contains no entry for" ^
-            Syntax.string_of_term ctxt (Thm.term_of ct)); raise Option.Option)
-   end
- val dp = true_elim (int_less_conv \<^cterm>\<open>0::int\<close> cd);
-    (* A and B set *)
-   local
-     val insI1 = Thm.instantiate' [SOME \<^ctyp>\<open>int\<close>] [] @{thm "insertI1"}
-     val insI2 = Thm.instantiate' [SOME \<^ctyp>\<open>int\<close>] [] @{thm "insertI2"}
-   in
-    fun provein x S =
-     case Thm.term_of S of
-        Const(\<^const_name>\<open>Orderings.bot\<close>, _) => error "Unexpected error in Cooper, please email Amine Chaieb"
-      | Const(\<^const_name>\<open>insert\<close>, _) $ y $ _ =>
-         let val (cy,S') = Thm.dest_binop S
-         in if Thm.term_of x aconv y then Thm.instantiate' [] [SOME x, SOME S'] insI1
-         else Thm.implies_elim (Thm.instantiate' [] [SOME x, SOME S', SOME cy] insI2)
-                           (provein x S')
-         end
-   end
-
- val al = map (lint vs o Thm.term_of) a0
- val bl = map (lint vs o Thm.term_of) b0
- val (s0, cooper) =
-   if length (distinct (op aconv) bl) <= length (distinct (op aconv) al)
-   then (b0, cooper_minf)
-   else (a0, cooper_pinf)
-in
   let
-   (* lint vs t0 = t0, with dedicated proofs *)
-   fun lint_eq t0 =
-     let
-       val th = Thm.symmetric (lint_conv vs t0);
-       val (ca, cb) = Thm.dest_equals (Thm.cprop_of th);
-     in
-       Thm.implies_elim
-         \<^instantiate>\<open>a = ca and b = cb in lemma \<open>a \<equiv> b \<Longrightarrow> a = b\<close> for a b :: int by simp\<close>
-         th
-     end;
-   val sths = map lint_eq s0
-   val csl = distinct (op aconvc) (map (Thm.cprop_of #> Thm.dest_arg #> Thm.dest_arg1) sths)
-   val S = mkISet csl
-   val inStab = fold (fn ct => fn tab => Termtab.update (Thm.term_of ct, provein ct S) tab)
-                    csl Termtab.empty
-   val eqelem_th = Thm.instantiate' [SOME \<^ctyp>\<open>int\<close>] [NONE,NONE, SOME S] eqelem_imp_imp
-   val inS =
-     let
-      fun entry eq =
-        let
-          val (s,t) = Thm.cprop_of eq |> Thm.dest_arg |> Thm.dest_binop
-          val th =
-            if s aconvc t
-            then the (Termtab.lookup inStab (Thm.term_of s))
-            else FWD (Thm.instantiate' [] [SOME s, SOME t] eqelem_th)
-              [eq, the (Termtab.lookup inStab (Thm.term_of s))]
-        in (Thm.term_of t, th) end
-      val tab = fold (Termtab.update o entry) sths Termtab.empty
-        in
-          fn ct => the (Termtab.lookup tab (Thm.term_of ct))
-            handle Option.Option =>
-              (writeln ("inS: No theorem for " ^ Syntax.string_of_term ctxt (Thm.term_of ct));
-                raise Option.Option)
-        end
-   in cooper (x, p) cd S dp dvd inS end
-end;
+    val (x, p) = Thm.dest_abs_global (Thm.dest_arg ct);
+    val ins = insert (op aconvc);
+    (* the B set, the A set and the divisors *)
+    fun h t (bacc, aacc, dacc) =
+      (case whatis x t of
+        And (p, q) => h q (h p (bacc, aacc, dacc))
+      | Or (p, q) => h q (h p (bacc, aacc, dacc))
+      | Eq t => (ins (minus1 t) bacc, ins (plus1 t) aacc, dacc)
+      | NEq t => (ins t bacc, ins t aacc, dacc)
+      | Lt t => (bacc, ins t aacc, dacc)
+      | Le t => (bacc, ins (plus1 t) aacc, dacc)
+      | Gt t => (ins t bacc, aacc, dacc)
+      | Ge t => (ins (minus1 t) bacc, aacc, dacc)
+      | Dvd (d, _) => (bacc, aacc, insert (op =) (dest_number (Thm.term_of d)) dacc)
+      | NDvd (d, _) => (bacc, aacc, insert (op =) (dest_number (Thm.term_of d)) dacc)
+      | Nox => (bacc, aacc, dacc));
+    val (b0, a0, ds) = h p ([], [], []);
+    val cd = Numeral.mk_cnumber \<^ctyp>\<open>int\<close> (Integer.lcms ds);
+    fun add_divprop k =
+      Inttab.update (k, true_elim (int_dvd_conv (Numeral.mk_cnumber \<^ctyp>\<open>int\<close> k) cd));
+    val dvd_tab = fold add_divprop ds Inttab.empty;
+    fun dvd ct =
+      (case Inttab.lookup dvd_tab (dest_number (Thm.term_of ct)) of
+        SOME th => th
+      | NONE =>
+          (writeln ("dvd: Theorems-Table contains no entry for" ^
+              Syntax.string_of_term ctxt (Thm.term_of ct));
+            raise Option.Option));
+    val dp = true_elim (int_less_conv \<^cterm>\<open>0::int\<close> cd);
+    fun provein cx cS =
+      (case Thm.term_of cS of
+        \<^Const_>\<open>insert _ for y _\<close> =>
+          let val (cy, cS') = Thm.dest_binop cS in
+            if Thm.term_of cx aconv y then
+              \<^instantiate>\<open>x = cx and A = cS' in lemma \<open>x \<in> insert x A\<close> for x :: int by simp\<close>
+            else
+              Thm.implies_elim
+                \<^instantiate>\<open>x = cx and A = cS' and y = cy in
+                  lemma \<open>x \<in> A \<Longrightarrow> x \<in> insert y A\<close> for x y :: int by simp\<close>
+                (provein cx cS')
+          end
+      | _ => error "Unexpected error in Cooper: element not in the set");
+    val al = map (lint vs o Thm.term_of) a0;
+    val bl = map (lint vs o Thm.term_of) b0;
+    val use_minf = length (distinct (op aconv) bl) <= length (distinct (op aconv) al);
+    (* lint vs t0 = t0, with dedicated proofs *)
+    fun lint_eq t0 =
+      let
+        val th = Thm.symmetric (lint_conv vs t0);
+        val (ca, cb) = Thm.dest_equals (Thm.cprop_of th);
+      in
+        Thm.implies_elim
+          \<^instantiate>\<open>a = ca and b = cb in lemma \<open>a \<equiv> b \<Longrightarrow> a = b\<close> for a b :: int by simp\<close>
+          th
+      end;
+    val s0 =
+      if use_minf then
+        b0
+      else
+        a0;
+    val sths = map lint_eq s0;
+    val csl = distinct (op aconvc) (map (Thm.dest_arg1 o Thm.dest_arg o Thm.cprop_of) sths);
+    val S = mkISet csl;
+    fun add_in ct = Termtab.update (Thm.term_of ct, provein ct S);
+    val inStab = fold add_in csl Termtab.empty;
+    fun entry eq =
+      let
+        val (s, t) = Thm.dest_binop (Thm.dest_arg (Thm.cprop_of eq));
+        val s_in = the (Termtab.lookup inStab (Thm.term_of s));
+        val th =
+          if s aconvc t then
+            s_in
+          else
+            Thm.implies_elim (Thm.implies_elim
+              \<^instantiate>\<open>x = s and y = t and A = S in
+                lemma \<open>x = y \<Longrightarrow> x \<in> A \<Longrightarrow> y \<in> A\<close> for x y :: int by simp\<close>
+              eq) s_in;
+      in (Thm.term_of t, th) end;
+    val in_tab = fold (Termtab.update o entry) sths Termtab.empty;
+    fun inS ct =
+      (case Termtab.lookup in_tab (Thm.term_of ct) of
+        SOME th => th
+      | NONE =>
+          (writeln ("inS: No theorem for " ^ Syntax.string_of_term ctxt (Thm.term_of ct));
+            raise Option.Option));
+  in
+    if use_minf then
+      cooper_minf (x, p) cd S dp dvd inS
+    else
+      cooper_pinf (x, p) cd S dp dvd inS
+  end;
 
 fun elim_conv ctxt vs ct =
   (case subst_eq_conv ct of
@@ -2244,112 +2324,132 @@ fun conv ctxt p =
     (linearize_conv ctxt) (integer_nnf_conv ctxt)
     (cooperex_conv ctxt) p
   handle CTERM _ => raise COOPER "bad cterm"
-       | THM _ => raise COOPER "bad thm"
-       | TYPE _ => raise COOPER "bad type"
+    | THM _ => raise COOPER "bad thm"
+    | TYPE _ => raise COOPER "bad type";
 
 fun add_bools t =
   let
-    val ops = [\<^term>\<open>(=) :: int => _\<close>, \<^term>\<open>(<) :: int => _\<close>, \<^term>\<open>(<=) :: int => _\<close>,
-      \<^term>\<open>HOL.conj\<close>, \<^term>\<open>HOL.disj\<close>, \<^term>\<open>HOL.implies\<close>, \<^term>\<open>(=) :: bool => _\<close>,
-      \<^term>\<open>Not\<close>, \<^term>\<open>All :: (int => _) => _\<close>,
-      \<^term>\<open>Ex :: (int => _) => _\<close>, \<^term>\<open>True\<close>, \<^term>\<open>False\<close>];
+    val ops = [\<^term>\<open>(=) :: int \<Rightarrow> _\<close>, \<^term>\<open>(<) :: int \<Rightarrow> _\<close>,
+      \<^term>\<open>(\<le>) :: int \<Rightarrow> _\<close>, \<^term>\<open>HOL.conj\<close>, \<^term>\<open>HOL.disj\<close>,
+      \<^term>\<open>HOL.implies\<close>, \<^term>\<open>(=) :: bool \<Rightarrow> _\<close>, \<^term>\<open>Not\<close>,
+      \<^term>\<open>All :: (int \<Rightarrow> _) \<Rightarrow> _\<close>, \<^term>\<open>Ex :: (int \<Rightarrow> _) \<Rightarrow> _\<close>,
+      \<^term>\<open>True\<close>, \<^term>\<open>False\<close>];
     val is_op = member (op =) ops;
-    val skip = not (fastype_of t = HOLogic.boolT)
-  in case t of
-      (l as f $ a) $ b => if skip orelse is_op f then add_bools b o add_bools l
-              else insert (op aconv) t
-    | f $ a => if skip orelse is_op f then add_bools a o add_bools f
-              else insert (op aconv) t
+    val skip = fastype_of t <> HOLogic.boolT;
+  in
+    (case t of
+      (l as f $ _) $ b =>
+        if skip orelse is_op f then
+          add_bools b o add_bools l
+        else
+          insert (op aconv) t
+    | f $ a =>
+        if skip orelse is_op f then
+          add_bools a o add_bools f
+        else
+          insert (op aconv) t
     | Abs _ => add_bools (snd (Term.dest_abs_global t))
-    | _ => if skip orelse is_op t then I else insert (op aconv) t
+    | _ =>
+        if skip orelse is_op t then
+          I
+        else
+          insert (op aconv) t)
   end;
 
 fun descend vs (abs as (_, xT, _)) =
-  let val ((xn', _), p') = Term.dest_abs_global (Abs abs)
-  in ((xn', xT) :: vs, p') end;
+  let val ((xn', _), p') = Term.dest_abs_global (Abs abs) in ((xn', xT) :: vs, p') end;
 
 local structure Proc = Cooper_Procedure in
 
-fun num_of_term vs (Free vT) = Proc.Bound (Proc.nat_of_integer (find_index (fn vT' => vT' = vT) vs))
-  | num_of_term vs (Term.Bound i) = Proc.Bound (Proc.nat_of_integer i)
-  | num_of_term vs \<^term>\<open>0::int\<close> = Proc.C (Proc.Int_of_integer 0)
-  | num_of_term vs \<^term>\<open>1::int\<close> = Proc.C (Proc.Int_of_integer 1)
-  | num_of_term vs (t as Const (\<^const_name>\<open>numeral\<close>, _) $ _) =
-      Proc.C (Proc.Int_of_integer (dest_number t))
-  | num_of_term vs (Const (\<^const_name>\<open>Groups.uminus\<close>, _) $ t') =
-      Proc.Neg (num_of_term vs t')
-  | num_of_term vs (Const (\<^const_name>\<open>Groups.plus\<close>, _) $ t1 $ t2) =
-      Proc.Add (num_of_term vs t1, num_of_term vs t2)
-  | num_of_term vs (Const (\<^const_name>\<open>Groups.minus\<close>, _) $ t1 $ t2) =
-      Proc.Sub (num_of_term vs t1, num_of_term vs t2)
-  | num_of_term vs (Const (\<^const_name>\<open>Groups.times\<close>, _) $ t1 $ t2) =
-     (case perhaps_number t1
-       of SOME n => Proc.Mul (Proc.Int_of_integer n, num_of_term vs t2)
-        | NONE => (case perhaps_number t2
-           of SOME n => Proc.Mul (Proc.Int_of_integer n, num_of_term vs t1)
-            | NONE => raise COOPER "reification: unsupported kind of multiplication"))
-  | num_of_term _ _ = raise COOPER "reification: bad term";
+fun num_of_term vs t =
+  (case t of
+    Free vT => Proc.Bound (Proc.nat_of_integer (find_index (equal vT) vs))
+  | Term.Bound i => Proc.Bound (Proc.nat_of_integer i)
+  | \<^Const_>\<open>zero_class.zero \<^Type>\<open>int\<close>\<close> => Proc.C (Proc.Int_of_integer 0)
+  | \<^Const_>\<open>one_class.one \<^Type>\<open>int\<close>\<close> => Proc.C (Proc.Int_of_integer 1)
+  | \<^Const_>\<open>numeral _ for _\<close> => Proc.C (Proc.Int_of_integer (dest_number t))
+  | \<^Const_>\<open>uminus _ for t'\<close> => Proc.Neg (num_of_term vs t')
+  | \<^Const_>\<open>plus _ for t1 t2\<close> => Proc.Add (num_of_term vs t1, num_of_term vs t2)
+  | \<^Const_>\<open>minus _ for t1 t2\<close> => Proc.Sub (num_of_term vs t1, num_of_term vs t2)
+  | \<^Const_>\<open>times _ for t1 t2\<close> =>
+      (case perhaps_number t1 of
+        SOME n => Proc.Mul (Proc.Int_of_integer n, num_of_term vs t2)
+      | NONE =>
+          (case perhaps_number t2 of
+            SOME n => Proc.Mul (Proc.Int_of_integer n, num_of_term vs t1)
+          | NONE => raise COOPER "reification: unsupported kind of multiplication"))
+  | _ => raise COOPER "reification: bad term");
 
-fun fm_of_term ps vs (Const (\<^const_name>\<open>True\<close>, _)) = Proc.T
-  | fm_of_term ps vs (Const (\<^const_name>\<open>False\<close>, _)) = Proc.F
-  | fm_of_term ps vs (Const (\<^const_name>\<open>HOL.conj\<close>, _) $ t1 $ t2) =
-      Proc.And (fm_of_term ps vs t1, fm_of_term ps vs t2)
-  | fm_of_term ps vs (Const (\<^const_name>\<open>HOL.disj\<close>, _) $ t1 $ t2) =
-      Proc.Or (fm_of_term ps vs t1, fm_of_term ps vs t2)
-  | fm_of_term ps vs (Const (\<^const_name>\<open>HOL.implies\<close>, _) $ t1 $ t2) =
-      Proc.Imp (fm_of_term ps vs t1, fm_of_term ps vs t2)
-  | fm_of_term ps vs (\<^term>\<open>(=) :: bool => _ \<close> $ t1 $ t2) =
+fun fm_of_term ps vs t =
+  (case t of
+    \<^Const_>\<open>True\<close> => Proc.T
+  | \<^Const_>\<open>False\<close> => Proc.F
+  | \<^Const_>\<open>HOL.conj for t1 t2\<close> => Proc.And (fm_of_term ps vs t1, fm_of_term ps vs t2)
+  | \<^Const_>\<open>HOL.disj for t1 t2\<close> => Proc.Or (fm_of_term ps vs t1, fm_of_term ps vs t2)
+  | \<^Const_>\<open>HOL.implies for t1 t2\<close> => Proc.Imp (fm_of_term ps vs t1, fm_of_term ps vs t2)
+  | \<^Const_>\<open>HOL.eq \<^Type>\<open>bool\<close> for t1 t2\<close> =>
       Proc.Iff (fm_of_term ps vs t1, fm_of_term ps vs t2)
-  | fm_of_term ps vs (Const (\<^const_name>\<open>Not\<close>, _) $ t') =
-      Proc.Not (fm_of_term ps vs t')
-  | fm_of_term ps vs (Const (\<^const_name>\<open>Ex\<close>, _) $ Abs abs) =
-      Proc.E (uncurry (fm_of_term ps) (descend vs abs))
-  | fm_of_term ps vs (Const (\<^const_name>\<open>All\<close>, _) $ Abs abs) =
-      Proc.A (uncurry (fm_of_term ps) (descend vs abs))
-  | fm_of_term ps vs (\<^term>\<open>(=) :: int => _\<close> $ t1 $ t2) =
+  | \<^Const_>\<open>Not for t'\<close> => Proc.Not (fm_of_term ps vs t')
+  | \<^Const_>\<open>Ex _ for \<open>Abs abs\<close>\<close> => Proc.E (uncurry (fm_of_term ps) (descend vs abs))
+  | \<^Const_>\<open>All _ for \<open>Abs abs\<close>\<close> => Proc.A (uncurry (fm_of_term ps) (descend vs abs))
+  | \<^Const_>\<open>HOL.eq \<^Type>\<open>int\<close> for t1 t2\<close> =>
       Proc.Eq (Proc.Sub (num_of_term vs t1, num_of_term vs t2))
-  | fm_of_term ps vs (Const (\<^const_name>\<open>Orderings.less_eq\<close>, _) $ t1 $ t2) =
-      Proc.Le (Proc.Sub (num_of_term vs t1, num_of_term vs t2))
-  | fm_of_term ps vs (Const (\<^const_name>\<open>Orderings.less\<close>, _) $ t1 $ t2) =
-      Proc.Lt (Proc.Sub (num_of_term vs t1, num_of_term vs t2))
-  | fm_of_term ps vs (Const (\<^const_name>\<open>Rings.dvd\<close>, _) $ t1 $ t2) =
-     (case perhaps_number t1
-       of SOME n => Proc.Dvd (Proc.Int_of_integer n, num_of_term vs t2)
-        | NONE => raise COOPER "reification: unsupported dvd")
-  | fm_of_term ps vs t = let val n = find_index (fn t' => t aconv t') ps
-      in if n > 0 then Proc.Closed (Proc.nat_of_integer n) else raise COOPER "reification: unknown term" end;
+  | \<^Const_>\<open>less_eq _ for t1 t2\<close> => Proc.Le (Proc.Sub (num_of_term vs t1, num_of_term vs t2))
+  | \<^Const_>\<open>less _ for t1 t2\<close> => Proc.Lt (Proc.Sub (num_of_term vs t1, num_of_term vs t2))
+  | \<^Const_>\<open>dvd _ for t1 t2\<close> =>
+      (case perhaps_number t1 of
+        SOME n => Proc.Dvd (Proc.Int_of_integer n, num_of_term vs t2)
+      | NONE => raise COOPER "reification: unsupported dvd")
+  | _ =>
+      let val n = find_index (curry (op aconv) t) ps in
+        if n > 0 then
+          Proc.Closed (Proc.nat_of_integer n)
+        else
+          raise COOPER "reification: unknown term"
+      end);
 
-fun term_of_num vs (Proc.C i) = HOLogic.mk_number HOLogic.intT (Proc.integer_of_int i)
-  | term_of_num vs (Proc.Bound n) = Free (nth vs (Proc.integer_of_nat n))
-  | term_of_num vs (Proc.Neg t') =
-      \<^term>\<open>uminus :: int => _\<close> $ term_of_num vs t'
-  | term_of_num vs (Proc.Add (t1, t2)) =
-      \<^term>\<open>(+) :: int => _\<close> $ term_of_num vs t1 $ term_of_num vs t2
-  | term_of_num vs (Proc.Sub (t1, t2)) =
-      \<^term>\<open>(-) :: int => _\<close> $ term_of_num vs t1 $ term_of_num vs t2
-  | term_of_num vs (Proc.Mul (i, t2)) =
-      \<^term>\<open>(*) :: int => _\<close> $ HOLogic.mk_number HOLogic.intT (Proc.integer_of_int i) $ term_of_num vs t2
-  | term_of_num vs (Proc.CN (n, i, t')) =
-      term_of_num vs (Proc.Add (Proc.Mul (i, Proc.Bound n), t'));
+fun term_of_num vs t =
+  (case t of
+    Proc.C i => HOLogic.mk_number HOLogic.intT (Proc.integer_of_int i)
+  | Proc.Bound n => Free (nth vs (Proc.integer_of_nat n))
+  | Proc.Neg t' => \<^Const>\<open>uminus \<^Type>\<open>int\<close>\<close> $ term_of_num vs t'
+  | Proc.Add (t1, t2) => \<^Const>\<open>plus \<^Type>\<open>int\<close>\<close> $ term_of_num vs t1 $ term_of_num vs t2
+  | Proc.Sub (t1, t2) => \<^Const>\<open>minus \<^Type>\<open>int\<close>\<close> $ term_of_num vs t1 $ term_of_num vs t2
+  | Proc.Mul (i, t2) =>
+      \<^Const>\<open>times \<^Type>\<open>int\<close>\<close> $ HOLogic.mk_number HOLogic.intT (Proc.integer_of_int i) $
+        term_of_num vs t2
+  | Proc.CN (n, i, t') => term_of_num vs (Proc.Add (Proc.Mul (i, Proc.Bound n), t')));
 
-fun term_of_fm ps vs Proc.T = \<^term>\<open>True\<close>
-  | term_of_fm ps vs Proc.F = \<^term>\<open>False\<close>
-  | term_of_fm ps vs (Proc.And (t1, t2)) = HOLogic.conj $ term_of_fm ps vs t1 $ term_of_fm ps vs t2
-  | term_of_fm ps vs (Proc.Or (t1, t2)) = HOLogic.disj $ term_of_fm ps vs t1 $ term_of_fm ps vs t2
-  | term_of_fm ps vs (Proc.Imp (t1, t2)) = HOLogic.imp $ term_of_fm ps vs t1 $ term_of_fm ps vs t2
-  | term_of_fm ps vs (Proc.Iff (t1, t2)) = \<^term>\<open>(=) :: bool => _\<close> $ term_of_fm ps vs t1 $ term_of_fm ps vs t2
-  | term_of_fm ps vs (Proc.Not t') = HOLogic.Not $ term_of_fm ps vs t'
-  | term_of_fm ps vs (Proc.Eq t') = \<^term>\<open>(=) :: int => _ \<close> $ term_of_num vs t'$ \<^term>\<open>0::int\<close>
-  | term_of_fm ps vs (Proc.NEq t') = term_of_fm ps vs (Proc.Not (Proc.Eq t'))
-  | term_of_fm ps vs (Proc.Lt t') = \<^term>\<open>(<) :: int => _ \<close> $ term_of_num vs t' $ \<^term>\<open>0::int\<close>
-  | term_of_fm ps vs (Proc.Le t') = \<^term>\<open>(<=) :: int => _ \<close> $ term_of_num vs t' $ \<^term>\<open>0::int\<close>
-  | term_of_fm ps vs (Proc.Gt t') = \<^term>\<open>(<) :: int => _ \<close> $ \<^term>\<open>0::int\<close> $ term_of_num vs t'
-  | term_of_fm ps vs (Proc.Ge t') = \<^term>\<open>(<=) :: int => _ \<close> $ \<^term>\<open>0::int\<close> $ term_of_num vs t'
-  | term_of_fm ps vs (Proc.Dvd (i, t')) = \<^term>\<open>(dvd) :: int => _ \<close> $
-      HOLogic.mk_number HOLogic.intT (Proc.integer_of_int i) $ term_of_num vs t'
-  | term_of_fm ps vs (Proc.NDvd (i, t')) = term_of_fm ps vs (Proc.Not (Proc.Dvd (i, t')))
-  | term_of_fm ps vs (Proc.Closed n) = nth ps (Proc.integer_of_nat n)
-  | term_of_fm ps vs (Proc.NClosed n) = term_of_fm ps vs (Proc.Not (Proc.Closed n));
+fun term_of_fm ps vs t =
+  let
+    val zero = \<^term>\<open>0 :: int\<close>;
+    val eq = \<^Const>\<open>HOL.eq \<^Type>\<open>int\<close>\<close>;
+    val less = \<^Const>\<open>less \<^Type>\<open>int\<close>\<close>;
+    val less_eq = \<^Const>\<open>less_eq \<^Type>\<open>int\<close>\<close>;
+  in
+    (case t of
+      Proc.T => \<^term>\<open>True\<close>
+    | Proc.F => \<^term>\<open>False\<close>
+    | Proc.And (t1, t2) => HOLogic.conj $ term_of_fm ps vs t1 $ term_of_fm ps vs t2
+    | Proc.Or (t1, t2) => HOLogic.disj $ term_of_fm ps vs t1 $ term_of_fm ps vs t2
+    | Proc.Imp (t1, t2) => HOLogic.imp $ term_of_fm ps vs t1 $ term_of_fm ps vs t2
+    | Proc.Iff (t1, t2) =>
+        \<^Const>\<open>HOL.eq \<^Type>\<open>bool\<close>\<close> $ term_of_fm ps vs t1 $ term_of_fm ps vs t2
+    | Proc.Not t' => HOLogic.Not $ term_of_fm ps vs t'
+    | Proc.Eq t' => eq $ term_of_num vs t' $ zero
+    | Proc.NEq t' => term_of_fm ps vs (Proc.Not (Proc.Eq t'))
+    | Proc.Lt t' => less $ term_of_num vs t' $ zero
+    | Proc.Le t' => less_eq $ term_of_num vs t' $ zero
+    | Proc.Gt t' => less $ zero $ term_of_num vs t'
+    | Proc.Ge t' => less_eq $ zero $ term_of_num vs t'
+    | Proc.Dvd (i, t') =>
+        \<^Const>\<open>dvd \<^Type>\<open>int\<close>\<close> $ HOLogic.mk_number HOLogic.intT (Proc.integer_of_int i) $
+          term_of_num vs t'
+    | Proc.NDvd (i, t') => term_of_fm ps vs (Proc.Not (Proc.Dvd (i, t')))
+    | Proc.Closed n => nth ps (Proc.integer_of_nat n)
+    | Proc.NClosed n => term_of_fm ps vs (Proc.Not (Proc.Closed n))
+    | _ => raise COOPER "reification: unexpected quantifier")
+  end;
 
 fun procedure t =
   let
@@ -2362,8 +2462,8 @@ end;
 val (_, oracle) =
   Theory.setup_result (Thm.add_oracle (\<^binding>\<open>cooper\<close>,
     (fn (ctxt, t) =>
-      (Thm.cterm_of ctxt o Logic.mk_equals o apply2 HOLogic.mk_Trueprop)
-        (t, procedure t))));
+      Thm.cterm_of ctxt
+        (Logic.mk_equals (HOLogic.mk_Trueprop t, HOLogic.mk_Trueprop (procedure t))))));
 
 val comp_ss =
   HOL_ss
@@ -2372,143 +2472,163 @@ val comp_ss =
 
 fun strip_objimp ct =
   (case Thm.term_of ct of
-    Const (\<^const_name>\<open>HOL.implies\<close>, _) $ _ $ _ =>
-      let val (A, B) = Thm.dest_binop ct
-      in A :: strip_objimp B end
+    \<^Const_>\<open>HOL.implies for _ _\<close> =>
+      let val (A, B) = Thm.dest_binop ct in A :: strip_objimp B end
   | _ => [ct]);
 
 fun strip_objall ct =
- case Thm.term_of ct of
-  Const (\<^const_name>\<open>All\<close>, _) $ Abs _ =>
-   let val (a,(v,t')) = (apsnd Thm.dest_abs_global o Thm.dest_comb) ct
-   in apfst (cons (a,v)) (strip_objall t')
-   end
-| _ => ([],ct);
+  (case Thm.term_of ct of
+    \<^Const_>\<open>All _ for \<open>Abs _\<close>\<close> =>
+      let
+        val (a, cP) = Thm.dest_comb ct;
+        val (v, t') = Thm.dest_abs_global cP;
+        val (avs, t'') = strip_objall t';
+      in ((a, v) :: avs, t'') end
+  | _ => ([], ct));
 
 local
-  val all_maxscope_ss =
-    HOL_basic_ss
-    |> Simplifier.simpset_map \<^context>
-      (Simplifier.add_simps (map (fn th => th RS sym) @{thms all_simps}))
+
+val all_maxscope_ss =
+  HOL_basic_ss
+  |> Simplifier.simpset_map \<^context>
+    (Simplifier.add_simps (map (fn th => th RS sym) @{thms all_simps}));
+
 in
+
 fun thin_prems_tac ctxt P =
   simp_tac (put_simpset all_maxscope_ss ctxt) THEN'
   CSUBGOAL (fn (p', i) =>
     let
-     val (qvs, p) = strip_objall (Thm.dest_arg p')
-     val (ps, c) = split_last (strip_objimp p)
-     val qs = filter P ps
-     val q = if P c then c else \<^cterm>\<open>False\<close>
-     val ng = fold_rev (fn (a,v) => fn t => Thm.apply a (Thm.lambda v t)) qvs
-         (fold_rev (fn p => fn q => Thm.apply (Thm.apply \<^cterm>\<open>HOL.implies\<close> p) q) qs q)
-     val g = Thm.apply (Thm.apply \<^cterm>\<open>(==>)\<close> (HOLogic.mk_judgment ng)) p'
-     val ntac = (case qs of [] => q aconvc \<^cterm>\<open>False\<close>
-                         | _ => false)
+      val (qvs, p) = strip_objall (Thm.dest_arg p');
+      val (ps, c) = split_last (strip_objimp p);
+      val qs = filter P ps;
+      val q =
+        if P c then
+          c
+        else
+          \<^cterm>\<open>False\<close>;
+      fun mk_all (a, v) t = Thm.apply a (Thm.lambda v t);
+      fun mk_imp p q = Thm.apply (Thm.apply \<^cterm>\<open>HOL.implies\<close> p) q;
+      val ng = fold_rev mk_all qvs (fold_rev mk_imp qs q);
+      val g = Thm.apply (Thm.apply \<^cterm>\<open>(\<Longrightarrow>)\<close> (HOLogic.mk_judgment ng)) p';
     in
-      if ntac then no_tac
+      if null qs andalso q aconvc \<^cterm>\<open>False\<close> then
+        no_tac
       else
         (case \<^try>\<open>Goal.prove_internal ctxt [] g (K (blast_tac (put_claset HOL_cs ctxt) 1))\<close> of
           NONE => no_tac
         | SOME r => resolve_tac ctxt [r] i)
-    end)
+    end);
+
 end;
 
 local
- fun isnum t = case t of
-   Const(\<^const_name>\<open>Groups.zero\<close>,_) => true
- | Const(\<^const_name>\<open>Groups.one\<close>,_) => true
- | \<^term>\<open>Suc\<close>$s => isnum s
- | \<^term>\<open>nat\<close>$s => isnum s
- | \<^term>\<open>int\<close>$s => isnum s
- | Const(\<^const_name>\<open>Groups.uminus\<close>,_)$s => isnum s
- | Const(\<^const_name>\<open>Groups.plus\<close>,_)$l$r => isnum l andalso isnum r
- | Const(\<^const_name>\<open>Groups.times\<close>,_)$l$r => isnum l andalso isnum r
- | Const(\<^const_name>\<open>Groups.minus\<close>,_)$l$r => isnum l andalso isnum r
- | Const(\<^const_name>\<open>Power.power\<close>,_)$l$r => isnum l andalso isnum r
- | Const(\<^const_name>\<open>Rings.modulo\<close>,_)$l$r => isnum l andalso isnum r
- | Const(\<^const_name>\<open>Rings.divide\<close>,_)$l$r => isnum l andalso isnum r
- | _ => is_number t orelse can HOLogic.dest_nat t
 
- fun ty cts t =
-  if not (member (op =) [HOLogic.intT, HOLogic.natT, HOLogic.boolT] (Thm.typ_of_cterm t))
-  then false
-  else case Thm.term_of t of
-    c$l$r => if member (op =) [\<^term>\<open>(*)::int => _\<close>, \<^term>\<open>(*)::nat => _\<close>] c
-             then not (isnum l orelse isnum r)
-             else not (member (op aconv) cts c)
-  | c$_ => not (member (op aconv) cts c)
-  | c => not (member (op aconv) cts c)
+fun isnum t =
+  (case t of
+    \<^Const_>\<open>zero_class.zero _\<close> => true
+  | \<^Const_>\<open>one_class.one _\<close> => true
+  | \<^Const_>\<open>Suc for s\<close> => isnum s
+  | \<^Const_>\<open>nat for s\<close> => isnum s
+  | \<^Const_>\<open>of_nat \<^Type>\<open>int\<close> for s\<close> => isnum s
+  | \<^Const_>\<open>uminus _ for s\<close> => isnum s
+  | \<^Const_>\<open>plus _ for l r\<close> => isnum l andalso isnum r
+  | \<^Const_>\<open>times _ for l r\<close> => isnum l andalso isnum r
+  | \<^Const_>\<open>minus _ for l r\<close> => isnum l andalso isnum r
+  | \<^Const_>\<open>power _ for l r\<close> => isnum l andalso isnum r
+  | \<^Const_>\<open>modulo _ for l r\<close> => isnum l andalso isnum r
+  | \<^Const_>\<open>divide _ for l r\<close> => isnum l andalso isnum r
+  | _ => is_number t orelse can HOLogic.dest_nat t);
 
- val term_constants =
-  let fun h acc t = case t of
-    Const _ => insert (op aconv) t acc
-  | a$b => h (h acc a) b
-  | Abs (_,_,t) => h acc t
-  | _ => acc
- in h [] end;
+fun ty cts t =
+  member (op =) [HOLogic.intT, HOLogic.natT, HOLogic.boolT] (Thm.typ_of_cterm t) andalso
+    (case Thm.term_of t of
+      c $ l $ r =>
+        if member (op =) [\<^term>\<open>(*) :: int \<Rightarrow> _\<close>, \<^term>\<open>(*) :: nat \<Rightarrow> _\<close>] c then
+          not (isnum l orelse isnum r)
+        else
+          not (member (op aconv) cts c)
+    | c $ _ => not (member (op aconv) cts c)
+    | c => not (member (op aconv) cts c));
+
+val term_constants =
+  let
+    fun h acc t =
+      (case t of
+        Const _ => insert (op aconv) t acc
+      | a $ b => h (h acc a) b
+      | Abs (_, _, t) => h acc t
+      | _ => acc);
+  in h [] end;
+
+fun is_int_nat_type T = member (op =) [\<^typ>\<open>int\<close>, \<^typ>\<open>nat\<close>] T;
+
 in
+
 fun is_relevant ctxt ct =
- subset (op aconv) (term_constants (Thm.term_of ct), snd (get ctxt))
- andalso
-  forall (fn Free (_, T) => member (op =) [\<^typ>\<open>int\<close>, \<^typ>\<open>nat\<close>] T)
-    (Misc_Legacy.term_frees (Thm.term_of ct))
- andalso
-  forall (fn Var (_, T) => member (op =) [\<^typ>\<open>int\<close>, \<^typ>\<open>nat\<close>] T)
-    (Misc_Legacy.term_vars (Thm.term_of ct));
+  let val t = Thm.term_of ct in
+    subset (op aconv) (term_constants t, snd (get ctxt)) andalso
+    forall (is_int_nat_type o fastype_of) (Misc_Legacy.term_frees t) andalso
+    forall (is_int_nat_type o fastype_of) (Misc_Legacy.term_vars t)
+  end;
 
 fun int_nat_terms ctxt ct =
- let
-  val cts = snd (get ctxt)
-  fun h acc t = if ty cts t then insert (op aconvc) t acc else
-   case Thm.term_of t of
-    _$_ => h (h acc (Thm.dest_arg t)) (Thm.dest_fun t)
-  | Abs _ => Thm.dest_abs_global t ||> h acc |> uncurry (remove (op aconvc))
-  | _ => acc
- in h [] ct end
+  let
+    val cts = snd (get ctxt);
+    fun h acc t =
+      if ty cts t then
+        insert (op aconvc) t acc
+      else
+        (case Thm.term_of t of
+          _ $ _ => h (h acc (Thm.dest_arg t)) (Thm.dest_fun t)
+        | Abs _ =>
+            let val (v, t') = Thm.dest_abs_global t in remove (op aconvc) v (h acc t') end
+        | _ => acc);
+  in h [] ct end;
+
 end;
 
 fun generalize_tac ctxt f = CSUBGOAL (fn (p, _) => PRIMITIVE (fn st =>
- let
-   fun all x t =
-    Thm.apply (Thm.cterm_of ctxt (Logic.all_const (Thm.typ_of_cterm x))) (Thm.lambda x t)
-   val ts = sort Thm.fast_term_ord (f p)
-   val p' = fold_rev all ts p
- in Thm.implies_intr p' (Thm.implies_elim st (fold Thm.forall_elim ts (Thm.assume p'))) end));
+  let
+    fun all x t =
+      Thm.apply (Thm.cterm_of ctxt (Logic.all_const (Thm.typ_of_cterm x))) (Thm.lambda x t);
+    val ts = sort Thm.fast_term_ord (f p);
+    val p' = fold_rev all ts p;
+  in Thm.implies_intr p' (Thm.implies_elim st (fold Thm.forall_elim ts (Thm.assume p'))) end));
 
 local
+
 val ss1 =
   comp_ss
   |> Simplifier.simpset_map \<^context>
-    (Simplifier.add_simps (@{thms simp_thms} @
-            (@{thm nat_numeral} RS sym) :: @{thms int_dvd_int_iff [symmetric] of_nat_add of_nat_mult}
-        @ map (fn r => r RS sym) @{thms int_int_eq zle_int of_nat_less_iff [where ?'a = int]})
-    #> Splitter.add_split @{thm zdiff_int_split})
+    (Simplifier.add_simps (@{thms simp_thms} @ (@{thm nat_numeral} RS sym) ::
+        @{thms int_dvd_int_iff [symmetric] of_nat_add of_nat_mult} @
+        map (fn r => r RS sym) @{thms int_int_eq zle_int of_nat_less_iff [where ?'a = int]})
+    #> Splitter.add_split @{thm zdiff_int_split});
 
 val ss2 =
   HOL_basic_ss
   |> Simplifier.simpset_map \<^context>
-    (Simplifier.add_simps @{thms nat_0_le of_nat_numeral
-              all_nat ex_nat zero_le_numeral
-              le_numeral_extra(3) of_nat_0 of_nat_1 Suc_eq_plus1}
-    #> fold Simplifier.add_cong @{thms conj_le_cong imp_le_cong})
+    (Simplifier.add_simps @{thms nat_0_le of_nat_numeral all_nat ex_nat zero_le_numeral
+        le_numeral_extra(3) of_nat_0 of_nat_1 Suc_eq_plus1}
+    #> fold Simplifier.add_cong @{thms conj_le_cong imp_le_cong});
+
 val div_mod_ss =
   HOL_basic_ss
   |> Simplifier.simpset_map \<^context>
-    (Simplifier.add_simps @{thms simp_thms
-      mod_eq_0_iff_dvd mod_add_left_eq mod_add_right_eq
-      mod_add_eq div_add1_eq [symmetric] div_add1_eq [symmetric]
-      mod_self mod_by_0 div_by_0
-      div_0 mod_0 div_by_1 mod_by_1
-      div_by_Suc_0 mod_by_Suc_0 Suc_eq_plus1
-      ac_simps}
+    (Simplifier.add_simps @{thms simp_thms mod_eq_0_iff_dvd mod_add_left_eq mod_add_right_eq
+        mod_add_eq div_add1_eq [symmetric] div_add1_eq [symmetric] mod_self mod_by_0 div_by_0
+        div_0 mod_0 div_by_1 mod_by_1 div_by_Suc_0 mod_by_Suc_0 Suc_eq_plus1 ac_simps}
     #> Simplifier.add_proc \<^simproc>\<open>cancel_div_mod_nat\<close>
-    #> Simplifier.add_proc \<^simproc>\<open>cancel_div_mod_int\<close>)
+    #> Simplifier.add_proc \<^simproc>\<open>cancel_div_mod_int\<close>);
+
 val splits_ss =
   comp_ss
   |> Simplifier.simpset_map \<^context>
     (Simplifier.add_simp @{thm minus_div_mult_eq_mod [symmetric]}
     #> fold Splitter.add_split
-        @{thms split_zdiv split_zmod split_div' split_min split_max abs_split})
+      @{thms split_zdiv split_zmod split_div' split_min split_max abs_split});
+
 in
 
 fun nat_to_int_tac ctxt =
@@ -2522,15 +2642,16 @@ fun splits_tac ctxt = simp_tac (put_simpset splits_ss ctxt);
 end;
 
 fun core_tac ctxt = CSUBGOAL (fn (p, i) =>
-   let
-     val cpth =
-       if Config.get ctxt quick_and_dirty
-       then oracle (ctxt, Envir.beta_norm (Envir.eta_long [] (Thm.term_of (Thm.dest_arg p))))
-       else Conv.arg_conv (conv ctxt) p
-     val p' = Thm.rhs_of cpth
-     val th = Thm.implies_intr p' (Thm.equal_elim (Thm.symmetric cpth) (Thm.assume p'))
-   in resolve_tac ctxt [th] i end
-   handle COOPER _ => no_tac);
+  let
+    val cpth =
+      if Config.get ctxt quick_and_dirty then
+        oracle (ctxt, Envir.beta_norm (Envir.eta_long [] (Thm.term_of (Thm.dest_arg p))))
+      else
+        Conv.arg_conv (conv ctxt) p;
+    val p' = Thm.rhs_of cpth;
+    val th = Thm.implies_intr p' (Thm.equal_elim (Thm.symmetric cpth) (Thm.assume p'));
+  in resolve_tac ctxt [th] i end
+  handle COOPER _ => no_tac);
 
 fun finish_tac ctxt q = SUBGOAL (fn (_, i) =>
   (if q then I else TRY) (resolve_tac ctxt [TrueI] i));
@@ -2539,8 +2660,8 @@ fun tac elim add_ths del_ths = Subgoal.FOCUS_PARAMS (fn {context = ctxt, ...} =>
   let
     val simpset_ctxt =
       put_simpset (fst (get ctxt)) ctxt
-        |> Simplifier.del_simps del_ths
-        |> Simplifier.add_simps add_ths
+      |> Simplifier.del_simps del_ths
+      |> Simplifier.add_simps add_ths;
   in
     Method.insert_tac ctxt (rev (Named_Theorems.get ctxt \<^named_theorems>\<open>arith\<close>))
     THEN_ALL_NEW Object_Logic.full_atomize_tac ctxt
@@ -2567,7 +2688,7 @@ local
 fun keyword k = Scan.lift (Args.$$$ k -- Args.colon) >> K ();
 
 val constsN = "consts";
-val any_keyword = keyword constsN
+val any_keyword = keyword constsN;
 val thms = Scan.repeats (Scan.unless any_keyword Attrib.multi_thm);
 val terms = thms >> map (Thm.term_of o Drule.dest_term);
 
