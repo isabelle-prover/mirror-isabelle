@@ -164,9 +164,7 @@ and expand_bex_interval ctxt cL ci cj cP th =
       \<^Const_>\<open>False\<close> =>
         Thm.implies_elim
           \<^instantiate>\<open>L = cL and i = ci and j = cj and P = cP in
-            lemma \<open>(i \<le> j) \<equiv> False \<Longrightarrow> L \<or> Bex {i..j} P \<equiv> L\<close>
-              for i j :: int and P :: \<open>int \<Rightarrow> bool\<close>
-            by simp\<close>
+            lemma \<open>(i \<le> j) \<equiv> False \<Longrightarrow> L \<or> Bex {i..j} P \<equiv> L\<close> for i j :: int by simp\<close>
           le
         |> Thm.transitive th
     | _ =>
@@ -178,8 +176,7 @@ and expand_bex_interval ctxt cL ci cj cP th =
               (Thm.implies_elim
                 \<^instantiate>\<open>L = cL and i = ci and j = cj and k = ck and P = cP in
                   lemma \<open>(i \<le> j) \<equiv> True \<Longrightarrow> i + 1 \<equiv> k \<Longrightarrow>
-                    L \<or> Bex {i..j} P \<equiv> (L \<or> P i) \<or> Bex {k..j} P\<close>
-                    for i j k :: int and P :: \<open>int \<Rightarrow> bool\<close>
+                    L \<or> Bex {i..j} P \<equiv> (L \<or> P i) \<or> Bex {k..j} P\<close> for i j k :: int
                   by (unfold atomize_eq) (subst simp_from_to, simp add: disj_assoc)\<close>
                 le)
               plus1
@@ -624,8 +621,7 @@ fun subst_eq_conv ct =
       let val cp = HOLogic.mk_judgment p in
         Thm.implies_elim
           \<^instantiate>\<open>P and t in
-            lemma \<open>(\<And>x. P x \<Longrightarrow> x = t) \<Longrightarrow> \<exists>x. P x \<equiv> P t\<close>
-              for P :: \<open>int \<Rightarrow> bool\<close> and t :: int
+            lemma \<open>(\<And>x. P x \<Longrightarrow> x = t) \<Longrightarrow> \<exists>x. P x \<equiv> P t\<close> for t :: int
             by (rule eq_reflection) blast\<close>
           (Thm.forall_intr x (Thm.implies_intr cp (prj (Thm.assume cp))))
       end;
