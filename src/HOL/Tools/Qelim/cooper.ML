@@ -1260,8 +1260,15 @@ fun lin_atom_conv ctxt [] ct = Thm.reflexive ct
                   lemma \<open>s \<le> t \<equiv> 0 \<le> t - s\<close> for s t :: int by (unfold atomize_eq) auto\<close>
             end
         | t =>
-            provelin ctxt ((HOLogic.eq_const bT) $ t $ lin vs t |> HOLogic.mk_Trueprop)
-              RS eq_reflection)
+            let
+              val th = provelin ctxt (HOLogic.mk_Trueprop (HOLogic.mk_eq (t, lin vs t)));
+              val cB = Thm.dest_arg (Thm.dest_arg (Thm.cprop_of th));
+            in
+              Thm.implies_elim
+                \<^instantiate>\<open>A = ct and B = cB in
+                  lemma \<open>A = B \<Longrightarrow> A \<equiv> B\<close> for A B :: bool by (rule eq_reflection)\<close>
+                th
+            end)
       end;
 
 fun cancel_lemma c ck ca cb =
