@@ -2332,14 +2332,30 @@ val conv_ss =
     (Simplifier.add_simps (@{thms simp_thms} @ take 4 @{thms ex_simps} @
       not_all :: @{thms all_not_ex ex_disj_distrib}));
 
+(* A == A' for A built with conjunctions and disjunctions from existential quantifiers and other
+   formulas: A' is A with cv applied to its existential quantifiers *)
+fun exs_conv cv ct =
+  (case Thm.term_of ct of
+    \<^Const_>\<open>HOL.conj for _ _\<close> => Conv.binop_conv (exs_conv cv) ct
+  | \<^Const_>\<open>HOL.disj for _ _\<close> => Conv.binop_conv (exs_conv cv) ct
+  | \<^Const_>\<open>Ex _ for _\<close> => cv ct
+  | _ => Thm.reflexive ct);
+
+(* EX x. P == R for P in NNF, without quantifiers and normalized by linearize_conv for x :: vs: R is
+   without quantifiers; the formulas that simpex_conv moves out of the quantifier keep their atoms
+   normalized for x :: vs, the eliminated quantifiers are as with cooperex_conv; simpex_conv is
+   applied here instead of by Qelim.gen_qelim_conv, which would normalize its result again *)
+fun simpex_elim_conv ctxt vs =
+  simpex_conv ctxt then_conv exs_conv (cooperex_conv ctxt vs);
+
 fun conv ctxt p =
   Qelim.gen_qelim_conv ctxt
     (Simplifier.rewrite (put_simpset conv_ss ctxt))
     (Simplifier.rewrite (put_simpset presburger_ss ctxt))
-    (simpex_conv ctxt)
+    Thm.reflexive
     (cons o Thm.term_of) (Misc_Legacy.term_frees (Thm.term_of p))
     (linearize_conv ctxt) (integer_nnf_conv ctxt)
-    (cooperex_conv ctxt) p
+    (simpex_elim_conv ctxt) p
   handle CTERM _ => raise COOPER "bad cterm"
     | THM _ => raise COOPER "bad thm"
     | TYPE _ => raise COOPER "bad type";
