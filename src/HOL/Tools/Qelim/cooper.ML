@@ -1820,7 +1820,6 @@ fun unify ctxt q =
 
 val emptyIS = \<^cterm>\<open>{} :: int set\<close>;
 val insert_tm = \<^cterm>\<open>insert :: int \<Rightarrow> _\<close>;
-fun mkISet cts = fold_rev (Thm.apply insert_tm #> Thm.apply) cts emptyIS;
 (* EX x. P x == P t if x = t is a conjunct of P x; NONE if there is no such conjunct *)
 
 local
@@ -1892,9 +1891,10 @@ fun cooper_conv ctxt vs ct =
               Syntax.string_of_term ctxt (Thm.term_of ct));
             raise Option.Option));
     val dp = true_elim (int_less_conv \<^cterm>\<open>0::int\<close> cd);
-    val al = map (lint vs o Thm.term_of) a0;
-    val bl = map (lint vs o Thm.term_of) b0;
-    val use_minf = length (distinct (op aconv) bl) <= length (distinct (op aconv) al);
+    (* the number of distinct linear normal forms of the terms cts *)
+    fun add_lint ct = Termset.insert (lint vs (Thm.term_of ct));
+    fun count_lints cts = Termset.size (fold add_lint cts Termset.empty);
+    val use_minf = count_lints b0 <= count_lints a0;
     (* lint vs t0 = t0, with dedicated proofs *)
     fun lint_eq t0 =
       let
@@ -1911,8 +1911,19 @@ fun cooper_conv ctxt vs ct =
       else
         a0;
     val sths = map lint_eq s0;
-    val csl = distinct (op aconvc) (map (Thm.dest_arg1 o Thm.dest_arg o Thm.cprop_of) sths);
-    val S = mkISet csl;
+    (* the distinct left-hand sides of the equations, in reverse order of first occurrence *)
+    fun add_lhs eq (seen, cts) =
+      let
+        val cs = Thm.dest_arg1 (Thm.dest_arg (Thm.cprop_of eq));
+        val s = Thm.term_of cs;
+      in
+        if Termset.member seen s then
+          (seen, cts)
+        else
+          (Termset.insert s seen, cs :: cts)
+      end;
+    val (_, rev_csl) = fold add_lhs sths (Termset.empty, []);
+    val S = fold (Thm.apply insert_tm #> Thm.apply) rev_csl emptyIS;
     (* tab extended with the proofs of y \<in> S for the elements y of S'; th: S' \<subseteq> S *)
     fun add_members cS' th tab =
       (case Thm.term_of cS' of
