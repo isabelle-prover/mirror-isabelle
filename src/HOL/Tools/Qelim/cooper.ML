@@ -2442,12 +2442,19 @@ fun exs_conv cv ct =
 fun simpex_elim_conv ctxt vs =
   simpex_conv ctxt then_conv exs_conv (cooperex_conv ctxt vs);
 
+(* the distinct free variables of t *)
+fun distinct_frees t =
+  let
+    fun add_free (u as Free _) = Termset.insert u
+      | add_free _ = I;
+  in Termset.dest (Term.fold_aterms add_free t Termset.empty) end;
+
 fun conv ctxt p =
   Qelim.gen_qelim_conv ctxt
     (Simplifier.rewrite (put_simpset conv_ss ctxt))
     (Simplifier.rewrite (put_simpset presburger_ss ctxt))
     Thm.reflexive
-    (cons o Thm.term_of) (Misc_Legacy.term_frees (Thm.term_of p))
+    (cons o Thm.term_of) (distinct_frees (Thm.term_of p))
     (linearize_conv ctxt) (integer_nnf_conv ctxt)
     (simpex_elim_conv ctxt) p
   handle CTERM _ => raise COOPER "bad cterm"
@@ -2678,22 +2685,18 @@ fun ty consts t =
     | c $ _ => not (Termset.member consts c)
     | c => not (Termset.member consts c));
 
-(* whether t is a constant that is not in consts *)
-fun is_foreign_const consts t =
-  (case t of
-    Const _ => not (Termset.member consts t)
-  | _ => false);
-
 fun is_int_nat_type T = member (op =) [\<^typ>\<open>int\<close>, \<^typ>\<open>nat\<close>] T;
+
+(* whether t is a constant that is not in consts or a variable whose type is neither int nor nat *)
+fun is_irrelevant_atom consts (t as Const _) = not (Termset.member consts t)
+  | is_irrelevant_atom _ (Free (_, T)) = not (is_int_nat_type T)
+  | is_irrelevant_atom _ (Var (_, T)) = not (is_int_nat_type T)
+  | is_irrelevant_atom _ _ = false;
 
 in
 
 fun is_relevant consts ct =
-  let val t = Thm.term_of ct in
-    not (Term.exists_subterm (is_foreign_const consts) t) andalso
-    forall (is_int_nat_type o fastype_of) (Misc_Legacy.term_frees t) andalso
-    forall (is_int_nat_type o fastype_of) (Misc_Legacy.term_vars t)
-  end;
+  not (Term.exists_subterm (is_irrelevant_atom consts) (Thm.term_of ct));
 
 fun int_nat_terms consts ct =
   let
