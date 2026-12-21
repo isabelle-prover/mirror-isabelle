@@ -199,7 +199,7 @@ and expand_bex_interval ctxt cL ci cj cP th =
    disjuncts one by one from left to right, starting with the last one, takes a linear number of
    steps; tail-recursive to avoid deep recursion. *)
 
-(* th: A == l \/ r; split r until it is not a disjunction anymore *)
+(* A == l' \/ r' from th: A == l \/ r, where r' is not a disjunction *)
 fun split_disj th =
   let val rhs = Thm.rhs_of th in
     (case Thm.term_of rhs of
@@ -214,7 +214,7 @@ fun split_disj th =
     | _ => th)
   end;
 
-(* th: A == l \/ r where r is already normalized; move the disjuncts of l to r, last one first *)
+(* A == R from th: A == l \/ r, where r and R are nested to the right *)
 fun shift_disj th =
   let val rhs = Thm.rhs_of th in
     (case Thm.term_of rhs of
