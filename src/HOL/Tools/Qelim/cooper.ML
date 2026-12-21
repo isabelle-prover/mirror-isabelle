@@ -1892,19 +1892,6 @@ fun cooper_conv ctxt vs ct =
               Syntax.string_of_term ctxt (Thm.term_of ct));
             raise Option.Option));
     val dp = true_elim (int_less_conv \<^cterm>\<open>0::int\<close> cd);
-    fun provein cx cS =
-      (case Thm.term_of cS of
-        \<^Const_>\<open>insert _ for y _\<close> =>
-          let val (cy, cS') = Thm.dest_binop cS in
-            if Thm.term_of cx aconv y then
-              \<^instantiate>\<open>x = cx and A = cS' in lemma \<open>x \<in> insert x A\<close> for x :: int by simp\<close>
-            else
-              Thm.implies_elim
-                \<^instantiate>\<open>x = cx and A = cS' and y = cy in
-                  lemma \<open>x \<in> A \<Longrightarrow> x \<in> insert y A\<close> for x y :: int by simp\<close>
-                (provein cx cS')
-          end
-      | _ => error "Unexpected error in Cooper: element not in the set");
     val al = map (lint vs o Thm.term_of) a0;
     val bl = map (lint vs o Thm.term_of) b0;
     val use_minf = length (distinct (op aconv) bl) <= length (distinct (op aconv) al);
@@ -1926,8 +1913,27 @@ fun cooper_conv ctxt vs ct =
     val sths = map lint_eq s0;
     val csl = distinct (op aconvc) (map (Thm.dest_arg1 o Thm.dest_arg o Thm.cprop_of) sths);
     val S = mkISet csl;
-    fun add_in ct = Termtab.update (Thm.term_of ct, provein ct S);
-    val inStab = fold add_in csl Termtab.empty;
+    (* tab extended with the proofs of y \<in> S for the elements y of S'; th: S' \<subseteq> S *)
+    fun add_members cS' th tab =
+      (case Thm.term_of cS' of
+        \<^Const_>\<open>insert _ for _ _\<close> =>
+          let
+            val (cy, cS'') = Thm.dest_binop cS';
+            val y_in =
+              Thm.implies_elim
+                \<^instantiate>\<open>y = cy and A = cS'' and B = S in
+                  lemma \<open>insert y A \<subseteq> B \<Longrightarrow> y \<in> B\<close> for y :: int by simp\<close>
+                th;
+            val th' =
+              Thm.implies_elim
+                \<^instantiate>\<open>y = cy and A = cS'' and B = S in
+                  lemma \<open>insert y A \<subseteq> B \<Longrightarrow> A \<subseteq> B\<close> for y :: int by simp\<close>
+                th;
+          in add_members cS'' th' (Termtab.update (Thm.term_of cy, y_in) tab) end
+      | _ => tab);
+    val S_sub =
+      \<^instantiate>\<open>A = S in lemma \<open>A \<subseteq> A\<close> for A :: \<open>int set\<close> by (rule subset_refl)\<close>;
+    val inStab = add_members S S_sub Termtab.empty;
     fun entry eq =
       let
         val (s, t) = Thm.dest_binop (Thm.dest_arg (Thm.cprop_of eq));
