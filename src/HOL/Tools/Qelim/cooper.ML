@@ -2667,51 +2667,48 @@ fun isnum t =
   | \<^Const_>\<open>divide _ for l r\<close> => isnum l andalso isnum r
   | _ => is_number t orelse can HOLogic.dest_nat t);
 
-fun ty cts t =
+fun ty consts t =
   member (op =) [HOLogic.intT, HOLogic.natT, HOLogic.boolT] (Thm.typ_of_cterm t) andalso
     (case Thm.term_of t of
       c $ l $ r =>
         if member (op =) [\<^term>\<open>(*) :: int \<Rightarrow> _\<close>, \<^term>\<open>(*) :: nat \<Rightarrow> _\<close>] c then
           not (isnum l orelse isnum r)
         else
-          not (member (op aconv) cts c)
-    | c $ _ => not (member (op aconv) cts c)
-    | c => not (member (op aconv) cts c));
+          not (Termset.member consts c)
+    | c $ _ => not (Termset.member consts c)
+    | c => not (Termset.member consts c));
 
-val term_constants =
-  let
-    fun h acc t =
-      (case t of
-        Const _ => insert (op aconv) t acc
-      | a $ b => h (h acc a) b
-      | Abs (_, _, t) => h acc t
-      | _ => acc);
-  in h [] end;
+(* whether t is a constant that is not in consts *)
+fun is_foreign_const consts t =
+  (case t of
+    Const _ => not (Termset.member consts t)
+  | _ => false);
 
 fun is_int_nat_type T = member (op =) [\<^typ>\<open>int\<close>, \<^typ>\<open>nat\<close>] T;
 
 in
 
-fun is_relevant ctxt ct =
+fun is_relevant consts ct =
   let val t = Thm.term_of ct in
-    subset (op aconv) (term_constants t, snd (get ctxt)) andalso
+    not (Term.exists_subterm (is_foreign_const consts) t) andalso
     forall (is_int_nat_type o fastype_of) (Misc_Legacy.term_frees t) andalso
     forall (is_int_nat_type o fastype_of) (Misc_Legacy.term_vars t)
   end;
 
-fun int_nat_terms ctxt ct =
+fun int_nat_terms consts ct =
   let
-    val cts = snd (get ctxt);
     fun h acc t =
-      if ty cts t then
-        insert (op aconvc) t acc
+      if ty consts t then
+        Termtab.default (Thm.term_of t, t) acc
       else
         (case Thm.term_of t of
           _ $ _ => h (h acc (Thm.dest_arg t)) (Thm.dest_fun t)
         | Abs _ =>
-            let val (v, t') = Thm.dest_abs_global t in remove (op aconvc) v (h acc t') end
+            let val (v, t') = Thm.dest_abs_global t in
+              Termtab.delete_safe (Thm.term_of v) (h acc t')
+            end
         | _ => acc);
-  in h [] ct end;
+  in Termtab.fold (cons o #2) (h Termtab.empty ct) [] end;
 
 end;
 
@@ -2789,14 +2786,15 @@ fun tac elim add_ths del_ths = Subgoal.FOCUS_PARAMS (fn {context = ctxt, ...} =>
       put_simpset (fst (get ctxt)) ctxt
       |> Simplifier.del_simps del_ths
       |> Simplifier.add_simps add_ths;
+    val consts = Termset.make (snd (get ctxt));
   in
     Method.insert_tac ctxt (rev (Named_Theorems.get ctxt \<^named_theorems>\<open>arith\<close>))
     THEN_ALL_NEW Object_Logic.full_atomize_tac ctxt
     THEN_ALL_NEW CONVERSION Thm.eta_long_conversion
     THEN_ALL_NEW simp_tac simpset_ctxt
-    THEN_ALL_NEW (TRY o generalize_tac ctxt (int_nat_terms ctxt))
+    THEN_ALL_NEW (TRY o generalize_tac ctxt (int_nat_terms consts))
     THEN_ALL_NEW Object_Logic.full_atomize_tac ctxt
-    THEN_ALL_NEW (thin_prems_tac ctxt (is_relevant ctxt))
+    THEN_ALL_NEW (thin_prems_tac ctxt (is_relevant consts))
     THEN_ALL_NEW Object_Logic.full_atomize_tac ctxt
     THEN_ALL_NEW div_mod_tac ctxt
     THEN_ALL_NEW splits_tac ctxt
