@@ -556,13 +556,16 @@ fun eval_conv ctxt norm = expand_conv ctxt (SOME norm) then_conv disj_assoc_conv
 
 end;
 
-fun literals_conv bops uops env cv =
- let fun h t =
-  (case Thm.term_of t of
-    b $ _ $ _ => if member (op aconv) bops b then Conv.binop_conv h t else cv env t
-  | u $ _ => if member (op aconv) uops u then Conv.arg_conv h t else cv env t
-  | _ => cv env t)
- in h end;
+(* A == A' for a formula A: A' is A with cv applied to each maximal subformula that is neither a
+   conjunction nor a disjunction *)
+fun literals_conv cv =
+  let
+    fun conv ct =
+      (case Thm.term_of ct of
+        \<^Const_>\<open>HOL.conj for _ _\<close> => Conv.binop_conv conv ct
+      | \<^Const_>\<open>HOL.disj for _ _\<close> => Conv.binop_conv conv ct
+      | _ => cv ct);
+  in conv end;
 
 (* recognising cterm without moving to terms *)
 
@@ -1843,11 +1846,11 @@ in
 fun cooperex_conv ctxt vs =
   let
     fun norm cJ =
-      literals_conv [HOLogic.conj, HOLogic.disj] [] (vs @ [Thm.term_of cJ]) (linearize_conv ctxt);
+      literals_conv (linearize_conv ctxt (vs @ [Thm.term_of cJ]));
   in
     unify ctxt then_conv elim_conv ctxt vs then_conv bex_empty_conv ctxt
     then_conv simp_thms_conv ctxt
-    then_conv literals_conv [HOLogic.conj, HOLogic.disj] [] vs (outer_atom_conv ctxt)
+    then_conv literals_conv (outer_atom_conv ctxt vs)
     then_conv eval_conv ctxt norm
   end;
 
@@ -2099,7 +2102,7 @@ val () =
   end;
 
 fun integer_nnf_conv ctxt env =
-  nnf_conv then_conv literals_conv [HOLogic.conj, HOLogic.disj] [] env (linearize_conv ctxt);
+  nnf_conv then_conv literals_conv (linearize_conv ctxt env);
 
 (* EX x. P == R: R is EX x. P with the quantifier moved inwards over disjunctions and conjunctions
    as far as possible, and removed where x does not occur *)
