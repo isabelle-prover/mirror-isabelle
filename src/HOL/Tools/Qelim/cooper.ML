@@ -1616,8 +1616,11 @@ fun linearize_conv ctxt vs ct = case Thm.term_of ct of
          ((Conv.arg_conv norm_number_conv then_conv ground_atom_conv ctxt) (Thm.rhs_of th))
      else if dt' aconv zero
      then
-       Conv.fconv_rule (Conv.arg_conv (Conv.rewr_conv @{thm dvd_0_left_iff [THEN eq_reflection]}
-         then_conv linearize_conv ctxt vs)) th
+       let
+         val th' =
+           Thm.transitive th
+             \<^instantiate>\<open>t = t' in lemma \<open>0 dvd t \<equiv> t = 0\<close> for t :: int by simp\<close>;
+       in Thm.transitive th' (linearize_conv ctxt vs (Thm.rhs_of th')) end
      else
      gcd_false_rule (one_dvd_true (cancel_factor ctxt
      let
