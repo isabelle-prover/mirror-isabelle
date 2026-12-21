@@ -2104,46 +2104,57 @@ val () =
 fun integer_nnf_conv ctxt env =
   nnf_conv then_conv literals_conv (linearize_conv ctxt env);
 
+local
+
+(* (x, A, B) for EX x. A' with A' a binary connective applied to A and B, where x is a fresh free
+   variable: no certification is needed, unlike with Thm.cterm_of *)
+fun dest_ex_binop ct =
+  let
+    val (cx, cbody) = Thm.dest_abs_global (Thm.dest_arg ct);
+    val (cA, cB) = Thm.dest_binop cbody;
+  in (cx, cA, cB) end;
+
+in
+
 (* EX x. P == R: R is EX x. P with the quantifier moved inwards over disjunctions and conjunctions
    as far as possible, and removed where x does not occur *)
-fun miniscope_conv ctxt ct =
+fun miniscope_conv ct =
   (case Thm.term_of ct of
-    \<^Const_>\<open>Ex \<^Type>\<open>int\<close> for \<open>Abs (x, T, \<^Const_>\<open>HOL.disj for A B\<close>)\<close>\<close> =>
+    \<^Const_>\<open>Ex \<^Type>\<open>int\<close> for \<open>Abs (_, _, \<^Const_>\<open>HOL.disj for _ _\<close>)\<close>\<close> =>
       let
-        val cP = Thm.cterm_of ctxt (Abs (x, T, A));
-        val cQ = Thm.cterm_of ctxt (Abs (x, T, B));
+        val (cx, cA, cB) = dest_ex_binop ct;
         val th =
-          \<^instantiate>\<open>P = cP and Q = cQ in
+          \<^instantiate>\<open>P = \<open>Thm.lambda cx cA\<close> and Q = \<open>Thm.lambda cx cB\<close> in
             lemma \<open>(\<exists>x. P x \<or> Q x) \<equiv> (\<exists>x. P x) \<or> (\<exists>x. Q x)\<close> for P Q :: \<open>int \<Rightarrow> bool\<close>
             by (simp only: ex_disj_distrib)\<close>;
-      in Thm.transitive th (Conv.binop_conv (miniscope_conv ctxt) (Thm.rhs_of th)) end
-  | \<^Const_>\<open>Ex \<^Type>\<open>int\<close> for \<open>Abs (x, T, \<^Const_>\<open>HOL.conj for A B\<close>)\<close>\<close> =>
+      in Thm.transitive th (Conv.binop_conv miniscope_conv (Thm.rhs_of th)) end
+  | \<^Const_>\<open>Ex \<^Type>\<open>int\<close> for \<open>Abs (_, _, \<^Const_>\<open>HOL.conj for A B\<close>)\<close>\<close> =>
       if not (Term.loose_bvar1 (A, 0)) then
         let
-          val cA = Thm.cterm_of ctxt A;
-          val cQ = Thm.cterm_of ctxt (Abs (x, T, B));
+          val (cx, cA, cB) = dest_ex_binop ct;
           val th =
-            \<^instantiate>\<open>A = cA and Q = cQ in
+            \<^instantiate>\<open>A = cA and Q = \<open>Thm.lambda cx cB\<close> in
               lemma \<open>(\<exists>x. A \<and> Q x) \<equiv> A \<and> (\<exists>x. Q x)\<close> for Q :: \<open>int \<Rightarrow> bool\<close> by simp\<close>;
-        in Thm.transitive th (Conv.arg_conv (miniscope_conv ctxt) (Thm.rhs_of th)) end
+        in Thm.transitive th (Conv.arg_conv miniscope_conv (Thm.rhs_of th)) end
       else if not (Term.loose_bvar1 (B, 0)) then
         let
-          val cP = Thm.cterm_of ctxt (Abs (x, T, A));
-          val cB = Thm.cterm_of ctxt B;
+          val (cx, cA, cB) = dest_ex_binop ct;
           val th =
-            \<^instantiate>\<open>P = cP and B = cB in
+            \<^instantiate>\<open>P = \<open>Thm.lambda cx cA\<close> and B = cB in
               lemma \<open>(\<exists>x. P x \<and> B) \<equiv> (\<exists>x. P x) \<and> B\<close> for P :: \<open>int \<Rightarrow> bool\<close> by simp\<close>;
-        in Thm.transitive th (Conv.arg1_conv (miniscope_conv ctxt) (Thm.rhs_of th)) end
+        in Thm.transitive th (Conv.arg1_conv miniscope_conv (Thm.rhs_of th)) end
       else
         Thm.reflexive ct
   | \<^Const_>\<open>Ex \<^Type>\<open>int\<close> for \<open>Abs (_, _, P)\<close>\<close> =>
       if Term.loose_bvar1 (P, 0) then
         Thm.reflexive ct
       else
-        let val cP = Thm.cterm_of ctxt P in
+        let val cP = #2 (Thm.dest_abs_global (Thm.dest_arg ct)) in
           \<^instantiate>\<open>P = cP in lemma \<open>(\<exists>x::int. P) \<equiv> P\<close> by simp\<close>
         end
   | _ => Thm.reflexive ct);
+
+end;
 
 (* EX x. P == R for P in NNF and without quantifiers, before the elimination of x: R is EX x. P with
    True and False, idempotence and complement simplified in P and the quantifier miniscoped by
@@ -2151,7 +2162,7 @@ fun miniscope_conv ctxt ct =
    body Q contains x and is neither a disjunction nor a conjunction with an operand without x: the
    disjuncts are eliminated separately *)
 fun simpex_conv ctxt =
-  Conv.arg_conv (Conv.abs_conv (K bool_simp_conv) ctxt) then_conv miniscope_conv ctxt;
+  Conv.arg_conv (Conv.abs_conv (K bool_simp_conv) ctxt) then_conv miniscope_conv;
 
 val conv_ss =
   HOL_basic_ss
