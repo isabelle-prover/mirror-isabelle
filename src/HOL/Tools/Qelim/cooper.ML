@@ -188,7 +188,7 @@ fun gcd_false ct =
             if g > 1 andalso k mod g <> 0 then
               let
                 val (cd, ct') = Thm.dest_binop ct;
-                val cg = Numeral.mk_cnumber \<^ctyp>\<open>int\<close> g;
+                val cg = mk_int_number g;
                 val cgt = \<^instantiate>\<open>g = cg and t = ct' in cterm \<open>g dvd t\<close> for g t :: int\<close>;
               in
                 SOME
@@ -212,7 +212,7 @@ fun gcd_false ct =
           if g > 1 andalso k mod g <> 0 then
             let
               val ct' = Thm.dest_arg ct;
-              val cg = Numeral.mk_cnumber \<^ctyp>\<open>int\<close> g;
+              val cg = mk_int_number g;
               val cgt = \<^instantiate>\<open>g = cg and t = ct' in cterm \<open>g dvd t\<close> for g t :: int\<close>;
             in
               SOME
@@ -233,7 +233,7 @@ fun gcd_false ct =
               let
                 val (ccx, ct') = Thm.dest_binop ct;
                 val (cc, cx) = Thm.dest_binop ccx;
-                val cg = Numeral.mk_cnumber \<^ctyp>\<open>int\<close> g;
+                val cg = mk_int_number g;
                 val cgt = \<^instantiate>\<open>g = cg and t = ct' in cterm \<open>g dvd t\<close> for g t :: int\<close>;
               in
                 SOME
@@ -1885,7 +1885,7 @@ fun unify ctxt q =
         | \<^Const_>\<open>dvd _ for _ \<^Const_>\<open>plus _ for \<^Const_>\<open>times _ for c y\<close> _\<close>\<close> => rel c y
         | _ => Thm.reflexive t)
       end;
-    val clt = Numeral.mk_cnumber \<^ctyp>\<open>int\<close> l;
+    val clt = mk_int_number l;
     val ltx = Thm.apply (Thm.apply cmulC clt) cx;
   in
     if l = 1 then
@@ -1973,9 +1973,9 @@ fun cooper_conv ctxt vs ct =
       | NDvd (d, _) => (bacc, aacc, insert (op =) (dest_number (Thm.term_of d)) dacc)
       | Nox => (bacc, aacc, dacc));
     val (b0, a0, ds) = h p ([], [], []);
-    val cd = Numeral.mk_cnumber \<^ctyp>\<open>int\<close> (Integer.lcms ds);
+    val cd = mk_int_number (Integer.lcms ds);
     fun add_divprop k =
-      Inttab.update (k, true_elim (int_dvd_conv (Numeral.mk_cnumber \<^ctyp>\<open>int\<close> k) cd));
+      Inttab.update (k, true_elim (int_dvd_conv (mk_int_number k) cd));
     val dvd_tab = fold add_divprop ds Inttab.empty;
     fun dvd ct =
       (case Inttab.lookup dvd_tab (dest_number (Thm.term_of ct)) of
