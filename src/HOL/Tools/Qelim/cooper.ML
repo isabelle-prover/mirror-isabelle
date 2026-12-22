@@ -1874,22 +1874,29 @@ fun unify ctxt q =
         | \<^Const_>\<open>dvd _ for _ \<^Const_>\<open>plus _ for \<^Const_>\<open>times _ for c y\<close> _\<close>\<close> => rel c y
         | _ => Thm.reflexive t)
       end;
-    val uth = unit_conv p;
     val clt = Numeral.mk_cnumber \<^ctyp>\<open>int\<close> l;
     val ltx = Thm.apply (Thm.apply cmulC clt) cx;
-    val th = Drule.arg_cong_rule e (Thm.abstract_rule (#1 (dest_Free x)) cx uth);
-    val th' =
-      \<^instantiate>\<open>P = \<open>Thm.lambda ltx (Thm.rhs_of uth)\<close> and l = clt in
-        lemma \<open>(\<exists>x. P (l * x)) \<equiv> (\<exists>x. l dvd (x + 0) \<and> P x)\<close> for l :: int
-          by (rule unity_coeff_ex)\<close>;
-    val thf =
-      Thm.transitive th
-        (Thm.transitive
-          (Thm.symmetric (Thm.beta_conversion true (Thm.dest_arg1 (Thm.cprop_of th')))) th');
-    val (cl, cr) = Thm.dest_comb (Thm.cprop_of thf);
-    val lth = Thm.symmetric (Thm.beta_conversion true (Thm.dest_arg cl));
-    val rth = Thm.beta_conversion true cr;
-  in Thm.transitive (Thm.transitive lth thf) rth end;
+  in
+    if l = 1 then
+      \<^instantiate>\<open>P = \<open>Thm.lambda ltx p\<close> in
+        lemma \<open>(\<exists>x. P (1 * x)) \<equiv> (\<exists>x. P x)\<close> for P :: \<open>int \<Rightarrow> bool\<close> by simp\<close>
+    else
+      let
+        val uth = unit_conv p;
+        val th = Drule.arg_cong_rule e (Thm.abstract_rule (#1 (dest_Free x)) cx uth);
+        val th' =
+          \<^instantiate>\<open>P = \<open>Thm.lambda ltx (Thm.rhs_of uth)\<close> and l = clt in
+            lemma \<open>(\<exists>x. P (l * x)) \<equiv> (\<exists>x. l dvd (x + 0) \<and> P x)\<close> for l :: int
+              by (rule unity_coeff_ex)\<close>;
+        val thf =
+          Thm.transitive th
+            (Thm.transitive
+              (Thm.symmetric (Thm.beta_conversion true (Thm.dest_arg1 (Thm.cprop_of th')))) th');
+        val (cl, cr) = Thm.dest_comb (Thm.cprop_of thf);
+        val lth = Thm.symmetric (Thm.beta_conversion true (Thm.dest_arg cl));
+        val rth = Thm.beta_conversion true cr;
+      in Thm.transitive (Thm.transitive lth thf) rth end
+  end;
 
 
 val emptyIS = \<^cterm>\<open>{} :: int set\<close>;
