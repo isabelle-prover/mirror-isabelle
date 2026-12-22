@@ -65,7 +65,18 @@ fun add ts = Thm.declaration_attribute (fn th => fn context =>
 fun del ts = Thm.declaration_attribute (fn th => fn context =>
   context |> Data.map (fn (ss, ts') =>
     (Simplifier.simpset_map (Context.proof_of context) (Simplifier.del_simp th) ss,
-     subtract (op aconv) ts' ts)));
+     subtract (op aconv) ts ts')));
+
+val () =
+  let
+    fun apply att = Context.proof_map (Thm.attribute_declaration att @{thm zdvd1_eq});
+    fun consts_of ctxt = snd (get ctxt);
+    val t = \<^term>\<open>gcd :: int \<Rightarrow> _\<close>;
+    val ctxt = apply (add [t]) \<^context>;
+  in
+    \<^assert> (eq_set (op aconv) (consts_of (apply (del []) ctxt), consts_of ctxt));
+    \<^assert> (eq_set (op aconv) (consts_of (apply (del [t]) ctxt), allowed_consts))
+  end;
 
 val simp_thms_ss =
   HOL_basic_ss
