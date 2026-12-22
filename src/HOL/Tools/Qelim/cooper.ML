@@ -1840,36 +1840,37 @@ fun coeff_lcm x t l =
     | _ => l)
   end;
 
+(* a REL b == k * a REL k * b for k > 0, with the products distributed over the linear terms a
+   and b *)
+fun scale_rel_conv k ct =
+  if k = 1 then
+    Thm.reflexive ct
+  else
+    let
+      val c = #1 (Term.dest_Const (Term.head_of (Thm.term_of ct)));
+      val cg = mk_int_number k;
+      val ck = Thm.dest_arg cg;
+      val (ca, cb) = Thm.dest_binop ct;
+      val th1 = Thm.symmetric (cancel_lemma c ck ca cb);
+      val th2 =
+        Thm.combination
+          (Thm.combination (Thm.reflexive (Thm.dest_fun2 ct)) (mult_lin_conv cg ca))
+          (mult_lin_conv cg cb);
+    in Thm.transitive th1 th2 end;
+
 in
 
-fun unify ctxt q =
+fun unify q =
   let
     val (e, cP) = Thm.dest_comb q;
     val (cx, p) = Thm.dest_abs_global cP;
     val x = Thm.term_of cx;
     val l = coeff_lcm x p 1;
-    (* a REL b == k * a REL k * b for k > 0, with the products distributed over the linear terms a
-       and b *)
-    fun cv k ct =
-      if k = 1 then
-        Thm.reflexive ct
-      else
-        let
-          val c = #1 (Term.dest_Const (Term.head_of (Thm.term_of ct)));
-          val ck = Thm.cterm_of ctxt (HOLogic.mk_numeral k);
-          val cg = Thm.apply \<^cterm>\<open>numeral :: num \<Rightarrow> int\<close> ck;
-          val (ca, cb) = Thm.dest_binop ct;
-          val th1 = Thm.symmetric (cancel_lemma c ck ca cb);
-          val th2 =
-            Thm.combination
-              (Thm.combination (Thm.reflexive (Thm.dest_fun2 ct)) (mult_lin_conv cg ca))
-              (mult_lin_conv cg cb);
-        in Thm.transitive th1 th2 end;
     fun unit_conv t =
       let
         fun rel c y =
           if x = y then
-            cv (l div dest_number c) t
+            scale_rel_conv (l div dest_number c) t
           else
             Thm.reflexive t;
       in
@@ -2104,7 +2105,7 @@ fun cooperex_conv ctxt vs =
     fun norm cJ =
       literals_conv (linearize_conv ctxt (vs @ [Thm.term_of cJ]));
   in
-    unify ctxt then_conv elim_conv ctxt vs then_conv bex_empty_conv ctxt
+    unify then_conv elim_conv ctxt vs then_conv bex_empty_conv ctxt
     then_conv simp_thms_conv ctxt
     then_conv literals_conv (outer_atom_conv ctxt vs)
     then_conv eval_conv ctxt norm
