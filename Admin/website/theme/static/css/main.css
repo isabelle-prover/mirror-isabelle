@@ -16,13 +16,18 @@ body {
   color: var(--text-color);
   font-family: "Isabelle DejaVu Sans", sans-serif;
   line-height: 1.5;
-  margin: 1rem;
+  margin: 1rem 1rem 0 1rem;
+  display: flex;
+  flex-direction: column;
+  min-height: calc(100dvh - 1rem);
 }
 
 header {
   border-bottom: 1px solid;
   margin-bottom: 1rem;
 }
+
+main { flex-grow: 1; }
 
 footer {
   border-top: 1px solid;
@@ -148,15 +153,13 @@ nav {
 
   body {
     --content-width: 64rem;
-    --spare-width: calc(100% - var(--content-width) - 2rem);
     --menu-width: 12rem;
-    --sidebar-width: max(var(--menu-width) + 2rem, var(--spare-width) / 2);
+    --sidebar-width: max(var(--menu-width) + 2rem, 50% - var(--content-width) / 2 - 1rem);
     margin-inline-start: calc(var(--sidebar-width) + 1rem);
     max-inline-size: var(--content-width);
   }
 
-  nav,
-  body::after {
+  nav {
     position: fixed;
     inset-block: 0;
     box-sizing: border-box;
@@ -170,12 +173,5 @@ nav {
     place-content: start end;
     padding: 1rem;
     overflow: auto;
-  }
-
-  body::after {
-    content: "";
-    inset-inline-end: 0;
-    inline-size: max(0px, var(--spare-width) - var(--sidebar-width));
-    background-color: var(--sidebar-color);
   }
 }
