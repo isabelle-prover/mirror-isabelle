@@ -1,8 +1,13 @@
-<ul id="os-select">
+<ul aria-label="Platform downloads" id="os-select">
   {{- range hugo.Data.release.bundles }}
     <li class="{{ .os_name }}">
-      <a href="/dist/{{ .name }}">
-        Download for {{ .platform_description }}
+      <a href="/dist/{{ .name }}" aria-label="Download for {{ .platform_description }}">
+        <svg class="download" aria-hidden="true" width="28" height="28" viewBox="0 0 24 24"
+             fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5" />
+        </svg>
+        <span aria-hidden="true">{{ .platform_description }}</span>
+        <span aria-hidden="true" class="download-logo"></span>
       </a>
     </li>
   {{- end }}

@@ -12,6 +12,8 @@ body {
   --link-color-visited: #5050A0;
   --hover-color: #0000FF;
   --hover-color-text: #FFFFFF;
+  --button-dark: #449911;
+  --button-hover-dark: #116600;
 
   color: var(--text-color);
   font-family: "Isabelle DejaVu Sans", sans-serif;
@@ -72,6 +74,72 @@ main {
   img {
     max-inline-size: 100%;
   }
+}
+
+
+/* download */
+
+#os-suggest, #os-select {
+  display: flex;
+  flex-wrap: wrap;
+  padding: 0;
+  list-style: none;
+  svg { transform: translateY(-12.5%); }
+
+  a {
+    display: flex;
+    align-items: center;
+    gap: .5rem;
+  }
+}
+
+#os-suggest {
+  gap: .75rem;
+
+  li { width: 17rem; }
+  svg { width: 28px; height: 28px; }
+
+  a {
+    padding: .625rem .75rem;
+    border-radius: 0.5rem;
+    background-color: var(--button-dark);
+    color: white;
+    font-size: 1.2rem;
+    font-weight: bold;
+  }
+
+  .download-logo {
+    width: 3.25rem;
+    margin-left: auto;
+    height: 3rem;
+    background: url("../isabelle.svg#no-text") center / contain no-repeat;
+  }
+
+  a:hover {
+    color: lightgray;
+    background-color: var(--button-hover-dark);
+    .download-logo { filter: brightness(70%); }
+  }
+  a:focus-visible { outline-color: var(--link-color); }
+}
+
+#os-select {
+  gap: .5rem 1.5rem;
+  overflow: clip;
+  overflow-clip-margin: 6px;
+
+  li { position: relative; }
+
+  li::before {
+    content: "";
+    position: absolute;
+    left: -.75rem;
+    inset-block: .25em;
+    border-left: 1px solid #999;
+  }
+
+  a { gap: .375em; }
+  svg { width: 1.125em; height: 1.125em; }
 }
 
 
