@@ -308,12 +308,27 @@ val num_One = \<^cterm>\<open>Num.One\<close>;
 val num_Bit0 = \<^cterm>\<open>Num.Bit0\<close>;
 val num_Bit1 = \<^cterm>\<open>Num.Bit1\<close>;
 
+local
+
+(* the binary numbers 1, ..., 127, sharing their common parts *)
+val small_nums =
+  let
+    fun append_bit n ns = Thm.apply num_Bit0 n :: Thm.apply num_Bit1 n :: ns;
+    (* the numbers ns, followed by their extensions by 1, ..., i bits *)
+    fun extend 0 ns = ns
+      | extend i ns = ns @ extend (i - 1) (fold_rev append_bit ns []);
+  in Vector.fromList (extend 6 [num_One]) end;
+
+in
+
 (* the binary number of a positive integer k; recursion depth logarithmic in k *)
 fun mk_num k =
-  if k = 1 then
-    num_One
+  if k <= Vector.length small_nums then
+    Vector.sub (small_nums, k - 1)
   else
     Thm.apply (if k mod 2 = 0 then num_Bit0 else num_Bit1) (mk_num (k div 2));
+
+end;
 
 (* numerals in normal form of a given type: 0, 1 and numeral n for k >= 0, and also - 1 and
    - numeral n for k < 0 *)
@@ -982,6 +997,8 @@ val () =
     val en = eq_neg_conv \<^ctyp>\<open>'a::linordered_idom\<close>;
     val d = dvd_conv \<^ctyp>\<open>nat\<close>;
     val dn = dvd_neg_conv \<^ctyp>\<open>'a::{discrete_linordered_semidom, linordered_idom}\<close>;
+    val mk = mk_neg_number \<^ctyp>\<open>'a::ring_1\<close>;
+    fun mk_ok k = Thm.term_of (mk k) aconv HOLogic.mk_number \<^typ>\<open>'a::ring_1\<close> k;
     fun le_proves m n prop = Thm.prop_of (le m n) aconv prop;
     fun lt_proves m n prop = Thm.prop_of (lt m n) aconv prop;
     fun p1_proves n prop = Thm.prop_of (p1 n) aconv prop;
@@ -994,6 +1011,9 @@ val () =
     fun d_proves m n prop = Thm.prop_of (d m n) aconv prop;
     fun dn_proves m n prop = Thm.prop_of (dn m n) aconv prop;
   in
+    (* Construction of 0, 1 and numerals, inside and outside of the table of mk_num *)
+    \<^assert> (forall mk_ok [0, 1, 2, 5, 64, 127, 128, 255, 256, 1000, ~ 1, ~ 6, ~ 127, ~ 128]);
+
     (* Comparison of numerals that differ only in their lowest bit *)
     (* 6 (110 in binary) and 7 (111 in binary):
        7 <= 6 switches from <= to < and
