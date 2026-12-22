@@ -1816,39 +1816,38 @@ fun linearize_conv ctxt vs ct =
       else
         Thm.reflexive ct);
 
+local
+
+(* the least common multiple of l and the coefficients of x in t *)
+fun coeff_lcm x t l =
+  let
+    fun rel c y =
+      if x aconv y then
+        Integer.lcm (dest_number c) l
+      else
+        l;
+  in
+    (case Thm.term_of t of
+      \<^Const_>\<open>HOL.eq _ for \<^Const_>\<open>times _ for c y\<close> _\<close> => rel c y
+    | \<^Const_>\<open>less _ for \<^Const_>\<open>times _ for c y\<close> _\<close> => rel c y
+    | \<^Const_>\<open>less_eq _ for \<^Const_>\<open>times _ for c y\<close> _\<close> => rel c y
+    | \<^Const_>\<open>less _ for _ \<^Const_>\<open>times _ for c y\<close>\<close> => rel c y
+    | \<^Const_>\<open>less_eq _ for _ \<^Const_>\<open>times _ for c y\<close>\<close> => rel c y
+    | \<^Const_>\<open>dvd _ for _ \<^Const_>\<open>plus _ for \<^Const_>\<open>times _ for c y\<close> _\<close>\<close> => rel c y
+    | \<^Const_>\<open>HOL.conj for _ _\<close> => coeff_lcm x (Thm.dest_arg t) (coeff_lcm x (Thm.dest_arg1 t) l)
+    | \<^Const_>\<open>HOL.disj for _ _\<close> => coeff_lcm x (Thm.dest_arg t) (coeff_lcm x (Thm.dest_arg1 t) l)
+    | \<^Const_>\<open>Not for _\<close> => coeff_lcm x (Thm.dest_arg t) l
+    | _ => l)
+  end;
+
+in
+
 fun unify ctxt q =
   let
     val (e, cP) = Thm.dest_comb q;
     val (cx, p) = Thm.dest_abs_global cP;
     val x = Thm.term_of cx;
-    val ins = insert (op = : int * int -> bool);
-    (* the coefficients of x in the relations and in the divisibilities *)
-    fun h (acc, dacc) t =
-      let
-        fun rel c y =
-          if x aconv y then
-            (ins (dest_number c) acc, dacc)
-          else
-            (acc, dacc);
-      in
-        (case Thm.term_of t of
-          \<^Const_>\<open>HOL.eq _ for \<^Const_>\<open>times _ for c y\<close> _\<close> => rel c y
-        | \<^Const_>\<open>less _ for \<^Const_>\<open>times _ for c y\<close> _\<close> => rel c y
-        | \<^Const_>\<open>less_eq _ for \<^Const_>\<open>times _ for c y\<close> _\<close> => rel c y
-        | \<^Const_>\<open>less _ for _ \<^Const_>\<open>times _ for c y\<close>\<close> => rel c y
-        | \<^Const_>\<open>less_eq _ for _ \<^Const_>\<open>times _ for c y\<close>\<close> => rel c y
-        | \<^Const_>\<open>dvd _ for _ \<^Const_>\<open>plus _ for \<^Const_>\<open>times _ for c y\<close> _\<close>\<close> =>
-            if x aconv y then
-              (acc, ins (dest_number c) dacc)
-            else
-              (acc, dacc)
-        | \<^Const_>\<open>HOL.conj for _ _\<close> => h (h (acc, dacc) (Thm.dest_arg1 t)) (Thm.dest_arg t)
-        | \<^Const_>\<open>HOL.disj for _ _\<close> => h (h (acc, dacc) (Thm.dest_arg1 t)) (Thm.dest_arg t)
-        | \<^Const_>\<open>Not for _\<close> => h (acc, dacc) (Thm.dest_arg t)
-        | _ => (acc, dacc))
-      end;
-    val (cs, ds) = h ([], []) p;
-    val l = Integer.lcms (union (op =) cs ds);
+    val l = coeff_lcm x p 1;
     (* a REL b == k * a REL k * b for k > 0, with the products distributed over the linear terms a
        and b *)
     fun cv k ct =
@@ -1909,6 +1908,8 @@ fun unify ctxt q =
         val rth = Thm.beta_conversion true cr;
       in Thm.transitive (Thm.transitive lth thf) rth end
   end;
+
+end;
 
 
 val emptyIS = \<^cterm>\<open>{} :: int set\<close>;
