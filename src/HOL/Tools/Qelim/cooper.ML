@@ -893,16 +893,19 @@ fun linear_cmul 0 _ = zero
         | \<^Const_>\<open>uminus T for a\<close> => \<^Const>\<open>uminus T\<close> $ linear_cmul n a
         | _ => numeral1 (fn m => n * m) tm);
 
-(* whether x comes before y in vars, where y does not come before x *)
-fun earlier [] _ _ = false
-  | earlier (h :: t) x y =
-      if h aconv y then
-        false
-      else if h aconv x then
-        true
+(* the part of vars from the first of x and y on; [] if vars contains neither *)
+fun drop_until _ _ [] = []
+  | drop_until x y (vars as h :: t) =
+      if h aconv x orelse h aconv y then
+        vars
       else
-        earlier t x y;
+        drop_until x y t;
 
+fun is_first x (h :: _) = h aconv x
+  | is_first _ [] = false;
+
+(* tm1 + tm2 for linear terms in normal form: their variables that are in vars are sorted by vars
+   and come first, such that the part of vars before the current variables is not needed any more *)
 fun linear_add vars
       (tm1 as \<^Const_>\<open>plus _ for \<^Const_>\<open>times _ for c1 x1\<close> r1\<close>)
       (tm2 as \<^Const_>\<open>plus _ for \<^Const_>\<open>times _ for c2 x2\<close> r2\<close>) =
@@ -913,10 +916,13 @@ fun linear_add vars
           else
             addC $ (mulC $ c $ x1) $ linear_add vars r1 r2
         end
-      else if earlier vars x1 x2 then
-        addC $ (mulC $ c1 $ x1) $ linear_add vars r1 tm2
       else
-        addC $ (mulC $ c2 $ x2) $ linear_add vars tm1 r2
+        let val vars' = drop_until x1 x2 vars in
+          if is_first x1 vars' then
+            addC $ (mulC $ c1 $ x1) $ linear_add vars' r1 tm2
+          else
+            addC $ (mulC $ c2 $ x2) $ linear_add vars' tm1 r2
+        end
   | linear_add vars \<^Const_>\<open>plus _ for \<^Const_>\<open>times _ for c1 x1\<close> r1\<close> tm2 =
       addC $ (mulC $ c1 $ x1) $ linear_add vars r1 tm2
   | linear_add vars tm1 \<^Const_>\<open>plus _ for \<^Const_>\<open>times _ for c2 x2\<close> r2\<close> =
@@ -1000,13 +1006,16 @@ fun is_pos_normal_number c =
 
 (* whether lint vs t = t for a sum t: t is c * v + r with a numeral c <> 0 in normal form, a
    variable v, and r a numeral in normal form or such a sum whose variable comes later in vs *)
-fun is_lint_sum vs \<^Const_>\<open>plus _ for \<^Const_>\<open>times _ for c v\<close> r\<close> =
-      is_normal_number c andalso not (c aconv zero) andalso is_lint_atom v andalso
-        (case r of
-          \<^Const_>\<open>plus _ for \<^Const_>\<open>times _ for _ v'\<close> _\<close> =>
-            earlier vs v v' andalso is_lint_sum vs r
-        | _ => is_normal_number r)
-  | is_lint_sum _ _ = false;
+fun is_lint_sum vs =
+  let
+    (* rest: the part of vs after the variables of the previous summands *)
+    fun is_sum rest \<^Const_>\<open>plus _ for \<^Const_>\<open>times _ for c v\<close> r\<close> =
+          is_normal_number c andalso not (c aconv zero) andalso is_lint_atom v andalso
+            (case drop_until v v rest of
+              _ :: rest' => is_normal_number r orelse is_sum rest' r
+            | [] => is_normal_number r andalso not (member (op aconv) vs v))
+      | is_sum _ _ = false;
+  in is_sum vs end;
 
 (* whether lint vs t = t, without computing lint vs t *)
 fun is_lint vs t = is_lint_sum vs t orelse is_number t;
@@ -1178,10 +1187,13 @@ fun add_lin_conv vs cL1 cL2 =
      \<^Const_>\<open>plus _ for \<^Const_>\<open>times _ for _ v2\<close> _\<close>) =>
       if v1 = v2 then
         add_same_conv vs cL1 cL2
-      else if earlier vs v1 v2 then
-        add_left_conv vs cL1 cL2
       else
-        add_right_conv vs cL1 cL2
+        let val vs' = drop_until v1 v2 vs in
+          if is_first v1 vs' then
+            add_left_conv vs' cL1 cL2
+          else
+            add_right_conv vs' cL1 cL2
+        end
   | (\<^Const_>\<open>plus _ for \<^Const_>\<open>times _ for _ _\<close> _\<close>, _) => add_left_conv vs cL1 cL2
   | (_, \<^Const_>\<open>plus _ for \<^Const_>\<open>times _ for _ _\<close> _\<close>) => add_right_conv vs cL1 cL2
   | _ => int_plus_conv cL1 cL2)
