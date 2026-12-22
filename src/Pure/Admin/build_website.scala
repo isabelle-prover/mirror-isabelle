@@ -78,9 +78,9 @@ object Build_Website {
       project.write_static(Path.explode("css/fonts.css"), HTML.fonts_css("../fonts/" + _))
 
       val icon = Path.explode("$ISABELLE_HOME/lib/logo/isabelle_transparent.ico")
-      val logo = Path.explode("$ISABELLE_HOME/lib/logo/isabelle_transparent.gif")
+      val logo = Path.explode("$ISABELLE_HOME/lib/logo/isabelle_transparent.svg")
       Isabelle_System.copy_file(icon, project.static_dir + Path.basic("favicon.ico"))
-      Isabelle_System.copy_file(logo, project.static_dir + Path.basic("isabelle.gif"))
+      Isabelle_System.copy_file(logo, project.static_dir + Path.basic("isabelle.svg"))
 
 
       /* build */
