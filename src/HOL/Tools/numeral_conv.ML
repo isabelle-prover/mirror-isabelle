@@ -334,14 +334,22 @@ fun mk_num k =
 end;
 
 (* numerals in normal form of a given type: 0, 1 and numeral n for k >= 0, and also - 1 and
-   - numeral n for k < 0 *)
+   - numeral n for k < 0; the most frequent numerals 0, ..., 31 are constructed only once *)
 
 fun mk_number a =
   let
     val zero = \<^instantiate>\<open>'a = a in cterm \<open>0::'a::semiring_1\<close>\<close>;
     val one = \<^instantiate>\<open>'a = a in cterm \<open>1::'a::semiring_1\<close>\<close>;
     val numeral = \<^instantiate>\<open>'a = a in cterm \<open>numeral::num \<Rightarrow> 'a::semiring_1\<close>\<close>;
-  in fn k => if k = 0 then zero else if k = 1 then one else Thm.apply numeral (mk_num k) end;
+    fun mk k = Thm.apply numeral (mk_num k);
+    val small_numbers = Vector.tabulate (32, fn 0 => zero | 1 => one | k => mk k);
+  in
+    fn k =>
+      if k < Vector.length small_numbers then
+        Vector.sub (small_numbers, k)
+      else
+        mk k
+  end;
 
 fun mk_neg_number a =
   let
@@ -1016,7 +1024,7 @@ val () =
     fun dn_proves m n prop = Thm.prop_of (dn m n) aconv prop;
   in
     (* Construction of 0, 1 and numerals, inside and outside of the table of mk_num *)
-    \<^assert> (forall mk_ok [0, 1, 2, 5, 64, 127, 128, 255, 256, 1000, ~ 1, ~ 6, ~ 127, ~ 128]);
+    \<^assert> (forall mk_ok [0, 1, 2, 5, 31, 32, 64, 127, 128, 255, 256, 1000, ~ 1, ~ 6, ~ 127, ~ 128]);
 
     (* Comparison of numerals that differ only in their lowest bit *)
     (* 6 (110 in binary) and 7 (111 in binary):
