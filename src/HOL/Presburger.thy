@@ -528,6 +528,84 @@ apply(simp add:atLeastAtMost_def atLeast_def atMost_def)
 apply(fastforce)
 done
 
+text \<open>
+  Bounded quantifiers over a body \<open>P\<close> that contains a divisibility: only the numbers congruent to
+  \<open>i\<close> modulo \<open>d\<close> can satisfy \<open>P\<close>, such that the other ones need not be tested.
+\<close>
+
+lemma stride_le:
+  fixes d i x :: int
+  assumes "0 < d" "d dvd x - i" "i - d < x"
+  shows "i \<le> x"
+proof (rule ccontr)
+  assume "\<not> i \<le> x"
+  moreover have "d dvd i - x" using assms(2) by (simp add: dvd_diff_commute)
+  ultimately have "d \<le> i - x" by (intro zdvd_imp_le) simp_all
+  then show False using assms(3) by simp
+qed
+
+lemma stride_intro:
+  fixes d k m s w :: int
+  assumes "P \<equiv> \<lambda>x. d dvd 1 * x + k \<and> Q x" "m + k \<equiv> s" "(d dvd s) \<equiv> True"
+    "(0 \<le> w) \<equiv> True" "(w < d) \<equiv> True"
+  shows "P \<le> (\<lambda>x. 0 < d \<and> d dvd x - m)"
+proof (intro le_funI le_boolI conjI)
+  have "0 \<le> w" "w < d" using assms(4,5) by simp_all
+  then show "0 < d" by (rule le_less_trans)
+next
+  fix x assume "P x"
+  then have "d dvd x + k" by (simp add: assms(1))
+  moreover have "d dvd m + k" using assms(2,3) by simp
+  ultimately have "d dvd (x + k) - (m + k)" by (rule dvd_diff)
+  then show "d dvd x - m" by simp
+qed
+
+lemma stride_start:
+  fixes d i j m w :: int
+  assumes stride: "P \<le> (\<lambda>x. 0 < d \<and> d dvd x - m)"
+    and "i + w \<equiv> m" "(0 \<le> w) \<equiv> True" "(w < d) \<equiv> True"
+  shows "Bex {i..j} P \<equiv> False \<or> Bex {m..j} P"
+proof (rule eq_reflection)
+  have w: "m = i + w" "0 \<le> w" "w < d" using assms(2-4) by simp_all
+  have "m \<le> x" if "P x" "i \<le> x" for x
+    using le_funD [OF stride, of x] that w by (intro stride_le [of d]) simp_all
+  moreover have "i \<le> m" using w by simp
+  ultimately show "Bex {i..j} P = (False \<or> Bex {m..j} P)"
+    unfolding Bex_def atLeastAtMost_iff by (blast intro: order_trans)
+qed
+
+lemma stride_step:
+  fixes d i j k :: int
+  assumes stride: "P \<le> (\<lambda>x. 0 < d \<and> d dvd x - i)" and "(i \<le> j) \<equiv> True" "i + d \<equiv> k"
+  shows "L \<or> Bex {i..j} P \<equiv> (L \<or> P i) \<or> Bex {k..j} P"
+proof (rule eq_reflection)
+  have ik: "i \<le> j" "k = i + d" using assms(2,3) by simp_all
+  have "x = i \<or> k \<le> x" if "P x" "i \<le> x" for x
+  proof (cases "x = i")
+    case False
+    have d: "0 < d" "d dvd x - i" using le_funD [OF stride, of x] that by simp_all
+    then have "d dvd x - k" by (simp add: ik diff_diff_eq [symmetric])
+    then have "k \<le> x" using d(1) that False by (intro stride_le [of d]) (simp_all add: ik)
+    then show ?thesis ..
+  qed simp
+  moreover have "i \<le> x" if "P x" "k \<le> x" for x
+    using le_funD [OF stride, of x] that ik by simp
+  ultimately have "Bex {i..j} P \<longleftrightarrow> P i \<or> Bex {k..j} P"
+    using ik(1) unfolding Bex_def atLeastAtMost_iff by blast
+  then show "(L \<or> Bex {i..j} P) = ((L \<or> P i) \<or> Bex {k..j} P)" by simp
+qed
+
+lemma stride_next:
+  fixes d i k :: int
+  assumes "P \<le> (\<lambda>x. 0 < d \<and> d dvd x - i)" "i + d \<equiv> k"
+  shows "P \<le> (\<lambda>x. 0 < d \<and> d dvd x - k)"
+proof (intro le_funI le_boolI)
+  fix x assume "P x"
+  then have "0 < d" "d dvd x - i" using le_funD [OF assms(1), of x] by simp_all
+  moreover have "k = i + d" using assms(2) by simp
+  ultimately show "0 < d \<and> d dvd x - k" by (simp add: diff_diff_eq [symmetric])
+qed
+
 theorem unity_coeff_ex: "(\<exists>(x::'a::{semiring_0,Rings.dvd}). P (l * x)) \<equiv> (\<exists>x. l dvd (x + 0) \<and> P x)"
   unfolding dvd_def by (rule eq_reflection, rule iffI) auto
 

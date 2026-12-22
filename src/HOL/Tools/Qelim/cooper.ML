@@ -396,6 +396,84 @@ fun bex_false ct =
       lemma \<open>Bex S (\<lambda>_. False) \<equiv> False\<close> for S :: \<open>int set\<close> by simp\<close>
   end;
 
+(* SOME (m, (d, stride), th) for P = (%x. d dvd 1 * x + k & Q x) with numerals d > 1 and k, where m
+   is the least number with i <= m and d dvd m + k; NONE for other P:
+     stride: P <= (%x. 0 < d & d dvd x - m)
+     th: Bex {i..j} P == False \/ Bex {m..j} P *)
+fun start_stride ci cj cP =
+  (case Thm.term_of cP of
+    Abs (_, _, \<^Const_>\<open>HOL.conj for \<^Const_>\<open>dvd _ for d
+        \<^Const_>\<open>plus _ for \<^Const_>\<open>times _ for \<^Const_>\<open>one_class.one _\<close> \<open>Bound 0\<close>\<close> k\<close>\<close> _\<close>) =>
+      if is_normal_number d andalso is_normal_number k andalso dest_number d > 1 then
+        let
+          val (cx, cbody) = Thm.dest_abs_global cP;
+          val (cdvd, cq) = Thm.dest_binop cbody;
+          val (cd, cxk) = Thm.dest_binop cdvd;
+          val ck = Thm.dest_arg cxk;
+          val cQ = Thm.lambda cx cq;
+          val i = dest_number (Thm.term_of ci);
+          val cw = mk_int_number (~ (i + dest_number k) mod dest_number d);
+          val i_plus_w = int_plus_conv ci cw;
+          val cm = Thm.rhs_of i_plus_w;
+          val m_plus_k = int_plus_conv cm ck;
+          val cs = Thm.rhs_of m_plus_k;
+          val w_nonneg = int_le_conv \<^cterm>\<open>0 :: int\<close> cw;
+          val w_less = int_less_conv cw cd;
+          val stride =
+            FWD
+              \<^instantiate>\<open>P = cP and Q = cQ and d = cd and k = ck and m = cm and s = cs and w = cw in
+                lemma \<open>P \<equiv> (\<lambda>x. d dvd 1 * x + k \<and> Q x) \<Longrightarrow> m + k \<equiv> s \<Longrightarrow> (d dvd s) \<equiv> True \<Longrightarrow>
+                  (0 \<le> w) \<equiv> True \<Longrightarrow> (w < d) \<equiv> True \<Longrightarrow> P \<le> (\<lambda>x. 0 < d \<and> d dvd x - m)\<close>
+                    for d k m s w :: int
+                  by (rule stride_intro)\<close>
+              [Thm.reflexive cP, m_plus_k, int_dvd_conv cd cs, w_nonneg, w_less];
+          val th =
+            FWD
+              \<^instantiate>\<open>P = cP and d = cd and i = ci and j = cj and m = cm and w = cw in
+                lemma \<open>P \<le> (\<lambda>x. 0 < d \<and> d dvd x - m) \<Longrightarrow> i + w \<equiv> m \<Longrightarrow> (0 \<le> w) \<equiv> True \<Longrightarrow>
+                  (w < d) \<equiv> True \<Longrightarrow> Bex {i..j} P \<equiv> False \<or> Bex {m..j} P\<close> for d i j m w :: int
+                  by (rule stride_start)\<close>
+              [stride, i_plus_w, w_nonneg, w_less];
+        in SOME (cm, (cd, stride), th) end
+      else
+        NONE
+  | _ => NONE);
+
+(* (k, th, stride') for le: (i <= j) == True, where k = i + 1 without a stride, and k = i + d for
+   the stride (d, th'') with th'': P <= (%x. 0 < d & d dvd x - i); stride' is the stride for k:
+     th: L \/ Bex {i..j} P == (L \/ P i) \/ Bex {k..j} P *)
+fun step_bex_interval NONE cL ci cj cP le =
+      let
+        val plus1 = int_plus1_conv ci;
+        val ck = Thm.rhs_of plus1;
+        val th =
+          FWD
+            \<^instantiate>\<open>L = cL and i = ci and j = cj and k = ck and P = cP in
+              lemma \<open>(i \<le> j) \<equiv> True \<Longrightarrow> i + 1 \<equiv> k \<Longrightarrow>
+                L \<or> Bex {i..j} P \<equiv> (L \<or> P i) \<or> Bex {k..j} P\<close> for i j k :: int
+              by (unfold atomize_eq) (subst simp_from_to, simp add: disj_assoc)\<close>
+            [le, plus1];
+      in (ck, th, NONE) end
+  | step_bex_interval (SOME (cd, stride)) cL ci cj cP le =
+      let
+        val plus_d = int_plus_conv ci cd;
+        val ck = Thm.rhs_of plus_d;
+        val th =
+          FWD
+            \<^instantiate>\<open>L = cL and d = cd and i = ci and j = cj and k = ck and P = cP in
+              lemma \<open>P \<le> (\<lambda>x. 0 < d \<and> d dvd x - i) \<Longrightarrow> (i \<le> j) \<equiv> True \<Longrightarrow> i + d \<equiv> k \<Longrightarrow>
+                L \<or> Bex {i..j} P \<equiv> (L \<or> P i) \<or> Bex {k..j} P\<close> for d i j k :: int
+              by (rule stride_step)\<close>
+            [stride, le, plus_d];
+        val stride' =
+          FWD
+            \<^instantiate>\<open>P = cP and d = cd and i = ci and k = ck in
+              lemma \<open>P \<le> (\<lambda>x. 0 < d \<and> d dvd x - i) \<Longrightarrow> i + d \<equiv> k \<Longrightarrow>
+                P \<le> (\<lambda>x. 0 < d \<and> d dvd x - k)\<close> for d i k :: int
+              by (rule stride_next)\<close>
+            [stride, plus_d];
+      in (ck, th, SOME (cd, stride')) end;
+
 fun expand_eval_conv ctxt = eval_simp_conv ctxt then_conv expand_conv ctxt NONE
 
 (* A == A' for a formula A: A' is A with its bounded quantifiers over integer intervals with
@@ -445,13 +523,18 @@ and expand_bex ctxt inst ct =
   let
     val (cS, cP) = Thm.dest_binop ct;
     val (ci, cj) = Thm.dest_binop cS;
-    val th = \<^instantiate>\<open>A = ct in lemma \<open>A \<equiv> False \<or> A\<close> by simp\<close>;
-    val cL = Thm.dest_arg1 (Thm.rhs_of th);
-  in expand_bex_interval ctxt inst cL ci cj cP th end
+  in
+    (case start_stride ci cj cP of
+      SOME (cm, stride, th) => expand_bex_interval ctxt inst (SOME stride) false_tm cm cj cP th
+    | NONE =>
+        expand_bex_interval ctxt inst NONE false_tm ci cj cP
+          \<^instantiate>\<open>A = ct in lemma \<open>A \<equiv> False \<or> A\<close> by simp\<close>)
+  end
 
 (* th: Bex {i0..j} P == L \/ Bex {i..j} P where L (given as cL) is the disjunction of the evaluated
-   instances i0, ..., i - 1; tail-recursive to avoid deep recursion *)
-and expand_bex_interval ctxt inst cL ci cj cP th =
+   instances before i, without those that are False because of the stride (see step_bex_interval);
+   tail-recursive to avoid deep recursion *)
+and expand_bex_interval ctxt inst stride cL ci cj cP th =
   let val le = int_le_conv ci cj in
     (case Thm.term_of (Thm.rhs_of le) of
       \<^Const_>\<open>False\<close> =>
@@ -462,25 +545,16 @@ and expand_bex_interval ctxt inst cL ci cj cP th =
         |> Thm.transitive th
     | _ =>
         let
-          val plus1 = int_plus1_conv ci;
-          val ck = Thm.rhs_of plus1;
+          val (ck, step, stride') = step_bex_interval stride cL ci cj cP le;
           val th' =
-            Thm.implies_elim
-              (Thm.implies_elim
-                \<^instantiate>\<open>L = cL and i = ci and j = cj and k = ck and P = cP in
-                  lemma \<open>(i \<le> j) \<equiv> True \<Longrightarrow> i + 1 \<equiv> k \<Longrightarrow>
-                    L \<or> Bex {i..j} P \<equiv> (L \<or> P i) \<or> Bex {k..j} P\<close> for i j k :: int
-                  by (unfold atomize_eq) (subst simp_from_to, simp add: disj_assoc)\<close>
-                le)
-              plus1
-            |> Thm.transitive th
+            Thm.transitive th step
             |> Conv.fconv_rule (Conv.arg_conv (Conv.arg1_conv
                 (Conv.arg_conv inst then_conv bool_conv)));
           val cL' = Thm.dest_arg1 (Thm.rhs_of th');
         in
           (case Thm.term_of cL' of
             \<^Const_>\<open>True\<close> => Conv.fconv_rule (Conv.arg_conv bool_conv) th'
-          | _ => expand_bex_interval ctxt inst cL' ck cj cP th')
+          | _ => expand_bex_interval ctxt inst stride' cL' ck cj cP th')
         end)
   end;
 
