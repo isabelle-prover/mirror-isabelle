@@ -732,7 +732,6 @@ val Q_var = (("Q", 0), bT);
 val Q'_var = (("Q'", 0), bT);
 
 fun inst insts = Thm.instantiate (TVars.empty, Vars.make insts);
-fun inst_t t = Thm.instantiate (TVars.empty, Vars.make1 (t_var, t));
 
 val conj_tm = \<^cterm>\<open>HOL.conj\<close>;
 val disj_tm = \<^cterm>\<open>HOL.disj\<close>;
@@ -747,7 +746,7 @@ val set_conj = @{lemma "(P \<longrightarrow> P') \<Longrightarrow> (Q \<longrigh
 val set_disj = @{lemma "(P \<longrightarrow> P') \<Longrightarrow> (Q \<longrightarrow> Q') \<Longrightarrow> P \<or> Q \<longrightarrow> P' \<or> Q'" by blast};
 val set_period = @{lemma "(P \<equiv> P') \<Longrightarrow> P \<longrightarrow> P'" by simp};
 
-fun junct bound_tm junct_tm inf_rule set_rule (p, pw: pointwise) (q, pw': pointwise) : pointwise =
+fun junct x bound_tm junct_tm inf_rule set_rule (p, pw: pointwise) (q, pw': pointwise) : pointwise =
   let
     val rhs = Thm.dest_arg o Thm.dest_arg;
     val rhs_inf = rhs o #2 o Thm.dest_implies o Thm.cprop_of;
@@ -755,7 +754,7 @@ fun junct bound_tm junct_tm inf_rule set_rule (p, pw: pointwise) (q, pw': pointw
   in
    {z = Thm.mk_binop bound_tm (#z pw) (#z pw'),
     inf =
-      FWD (inst [(z_var, #z pw), (z'_var, #z pw'), (P_var, p), (Q_var, q),
+      FWD (inst [(x_var, x), (z_var, #z pw), (z'_var, #z pw'), (P_var, p), (Q_var, q),
           (P'_var, rhs_inf (#inf pw)), (Q'_var, rhs_inf (#inf pw'))] inf_rule)
         [#inf pw, #inf pw'],
     set =
@@ -766,26 +765,33 @@ fun junct bound_tm junct_tm inf_rule set_rule (p, pw: pointwise) (q, pw': pointw
   end;
 
 (* atoms that are the same at infinity *)
-fun periodic inf_rule ct th : pointwise =
+fun periodic x inf_rule ct th : pointwise =
  {z = zero_tm,
-  inf = inst [(P_var, ct)] inf_rule,
+  inf = inst [(x_var, x), (P_var, ct)] inf_rule,
   set = Thm.implies_elim (inst [(P_var, ct), (P'_var, Thm.rhs_of th)] set_period) th,
   period = th};
 
-fun pointwise bound_tm atom inf_conj inf_disj inf_P period_dvd x dvd ct =
+fun pointwise bound_tm atom inf_conj inf_disj inf_P period_dvd x D dvd ct =
   let
-    fun dvd_period (d, t) = Thm.implies_elim (inst [(d_var, d), (t_var, t)] period_dvd) (dvd d);
+    fun dvd_period (d, t) =
+      Thm.implies_elim (inst [(x_var, x), (D_var, D), (d_var, d), (t_var, t)] period_dvd) (dvd d);
     fun pw ct =
       (case whatis x ct of
-        And (p, q) => junct bound_tm conj_tm inf_conj set_conj (p, pw p) (q, pw q)
-      | Or (p, q) => junct bound_tm disj_tm inf_disj set_disj (p, pw p) (q, pw q)
-      | Dvd dt => periodic inf_P ct (dvd_period dt)
-      | NDvd dt => periodic inf_P ct (Drule.arg_cong_rule not_tm (dvd_period dt))
-      | Nox => periodic inf_P ct (Thm.reflexive ct)
+        And (p, q) => junct x bound_tm conj_tm inf_conj set_conj (p, pw p) (q, pw q)
+      | Or (p, q) => junct x bound_tm disj_tm inf_disj set_disj (p, pw p) (q, pw q)
+      | Dvd dt => periodic x inf_P ct (dvd_period dt)
+      | NDvd dt => periodic x inf_P ct (Drule.arg_cong_rule not_tm (dvd_period dt))
+      | Nox => periodic x inf_P ct (Thm.reflexive ct)
       | fm => atom fm);
   in pw ct end;
 
-fun atom t inf set period : pointwise = {z = t, inf = inst_t t inf, set = set, period = period};
+fun atom x t inf_rule set period : pointwise =
+ {z = t, inf = inst [(x_var, x), (t_var, t)] inf_rule, set = set, period = period};
+
+(* the set rule th for the atom with the term t and the premises prems; all variables are
+   instantiated at once, such that the term S is not traversed for every atom *)
+fun set_atom (x, D, S) th t prems =
+  FWD (inst [(x_var, x), (D_var, D), (S_var, S), (t_var, t)] th) prems;
 
 (* ct is EX x. p, where p is given by its abstraction P; hyp is the hypothesis for the set *)
 fun cooper_thm rule hyp (x, p) D S dp ({z, inf, set, period}: pointwise) =
@@ -805,69 +811,63 @@ in
 
 fun cooper_minf (x, p) D S dp dvd inS =
   let
-    val inst_x = inst [(x_var, x), (D_var, D)];
     val hyp =
       \<^instantiate>\<open>x and D and S in cprop \<open>\<forall>j\<in>{1..D}. \<forall>b\<in>S. x \<noteq> b + j\<close> for x D :: int\<close>;
-    fun set_rule th = FWD (inst [(x_var, x), (D_var, D), (S_var, S)] th) [dp, Thm.assume hyp];
-    val inf_conj = inst_x @{thm minf_pointwise(1)};
-    val inf_disj = inst_x @{thm minf_pointwise(2)};
-    val inf_eq = inst_x @{thm minf_pointwise(3)};
-    val inf_neq = inst_x @{thm minf_pointwise(4)};
-    val inf_lt = inst_x @{thm minf_pointwise(5)};
-    val inf_le = inst_x @{thm minf_pointwise(6)};
-    val inf_gt = inst_x @{thm minf_pointwise(7)};
-    val inf_ge = inst_x @{thm minf_pointwise(8)};
-    val inf_P = inst_x @{thm minf_pointwise(9)};
-    val set_eq = set_rule @{thm bset_pointwise(1)};
-    val set_neq = set_rule @{thm bset_pointwise(2)};
-    val set_lt = set_rule @{thm bset_pointwise(3)};
-    val set_le = set_rule @{thm bset_pointwise(4)};
-    val set_gt = set_rule @{thm bset_pointwise(5)};
-    val set_ge = set_rule @{thm bset_pointwise(6)};
-    fun mem th t ct = Thm.implies_elim (inst_t t th) (inS ct);
-    fun at (Eq t) = atom t inf_eq (mem set_eq t (minus1 t)) refl_False
-      | at (NEq t) = atom t inf_neq (mem set_neq t t) refl_True
-      | at (Lt t) = atom t inf_lt (inst_t t set_lt) refl_True
-      | at (Le t) = atom t inf_le (inst_t t set_le) refl_True
-      | at (Gt t) = atom t inf_gt (mem set_gt t t) refl_False
-      | at (Ge t) = atom t inf_ge (mem set_ge t (minus1 t)) refl_False
+    val cov = Thm.assume hyp;
+    val set = set_atom (x, D, S);
+    fun at (Eq t) =
+          atom x t @{thm minf_pointwise(3)}
+            (set @{thm bset_pointwise(1)} t [dp, cov, inS (minus1 t)]) refl_False
+      | at (NEq t) =
+          atom x t @{thm minf_pointwise(4)}
+            (set @{thm bset_pointwise(2)} t [dp, cov, inS t]) refl_True
+      | at (Lt t) =
+          atom x t @{thm minf_pointwise(5)}
+            (set @{thm bset_pointwise_mono(1)} t [dp]) refl_True
+      | at (Le t) =
+          atom x t @{thm minf_pointwise(6)}
+            (set @{thm bset_pointwise_mono(2)} t [dp]) refl_True
+      | at (Gt t) =
+          atom x t @{thm minf_pointwise(7)}
+            (set @{thm bset_pointwise_cover(1)} t [cov, inS t]) refl_False
+      | at (Ge t) =
+          atom x t @{thm minf_pointwise(8)}
+            (set @{thm bset_pointwise_cover(2)} t [cov, inS (minus1 t)]) refl_False
       | at _ = raise COOPER "cooper_minf: not an atom";
   in
-    pointwise min_tm at inf_conj inf_disj inf_P (inst_x @{thm period_pointwise(1)}) x dvd p
+    pointwise min_tm at @{thm minf_pointwise(1)} @{thm minf_pointwise(2)} @{thm minf_pointwise(9)}
+      @{thm period_pointwise(1)} x D dvd p
     |> cooper_thm @{thm cpmi_pointwise} hyp (x, p) D S dp
   end;
 
 fun cooper_pinf (x, p) D S dp dvd inS =
   let
-    val inst_x = inst [(x_var, x), (D_var, D)];
     val hyp =
       \<^instantiate>\<open>x and D and S in cprop \<open>\<forall>j\<in>{1..D}. \<forall>b\<in>S. x \<noteq> b - j\<close> for x D :: int\<close>;
-    fun set_rule th = FWD (inst [(x_var, x), (D_var, D), (S_var, S)] th) [dp, Thm.assume hyp];
-    val inf_conj = inst_x @{thm pinf_pointwise(1)};
-    val inf_disj = inst_x @{thm pinf_pointwise(2)};
-    val inf_eq = inst_x @{thm pinf_pointwise(3)};
-    val inf_neq = inst_x @{thm pinf_pointwise(4)};
-    val inf_lt = inst_x @{thm pinf_pointwise(5)};
-    val inf_le = inst_x @{thm pinf_pointwise(6)};
-    val inf_gt = inst_x @{thm pinf_pointwise(7)};
-    val inf_ge = inst_x @{thm pinf_pointwise(8)};
-    val inf_P = inst_x @{thm pinf_pointwise(9)};
-    val set_eq = set_rule @{thm aset_pointwise(1)};
-    val set_neq = set_rule @{thm aset_pointwise(2)};
-    val set_lt = set_rule @{thm aset_pointwise(3)};
-    val set_le = set_rule @{thm aset_pointwise(4)};
-    val set_gt = set_rule @{thm aset_pointwise(5)};
-    val set_ge = set_rule @{thm aset_pointwise(6)};
-    fun mem th t ct = Thm.implies_elim (inst_t t th) (inS ct);
-    fun at (Eq t) = atom t inf_eq (mem set_eq t (plus1 t)) refl_False
-      | at (NEq t) = atom t inf_neq (mem set_neq t t) refl_True
-      | at (Lt t) = atom t inf_lt (mem set_lt t t) refl_False
-      | at (Le t) = atom t inf_le (mem set_le t (plus1 t)) refl_False
-      | at (Gt t) = atom t inf_gt (inst_t t set_gt) refl_True
-      | at (Ge t) = atom t inf_ge (inst_t t set_ge) refl_True
+    val cov = Thm.assume hyp;
+    val set = set_atom (x, D, S);
+    fun at (Eq t) =
+          atom x t @{thm pinf_pointwise(3)}
+            (set @{thm aset_pointwise(1)} t [dp, cov, inS (plus1 t)]) refl_False
+      | at (NEq t) =
+          atom x t @{thm pinf_pointwise(4)}
+            (set @{thm aset_pointwise(2)} t [dp, cov, inS t]) refl_True
+      | at (Lt t) =
+          atom x t @{thm pinf_pointwise(5)}
+            (set @{thm aset_pointwise_cover(1)} t [cov, inS t]) refl_False
+      | at (Le t) =
+          atom x t @{thm pinf_pointwise(6)}
+            (set @{thm aset_pointwise_cover(2)} t [cov, inS (plus1 t)]) refl_False
+      | at (Gt t) =
+          atom x t @{thm pinf_pointwise(7)}
+            (set @{thm aset_pointwise_mono(1)} t [dp]) refl_True
+      | at (Ge t) =
+          atom x t @{thm pinf_pointwise(8)}
+            (set @{thm aset_pointwise_mono(2)} t [dp]) refl_True
       | at _ = raise COOPER "cooper_pinf: not an atom";
   in
-    pointwise max_tm at inf_conj inf_disj inf_P (inst_x @{thm period_pointwise(2)}) x dvd p
+    pointwise max_tm at @{thm pinf_pointwise(1)} @{thm pinf_pointwise(2)} @{thm pinf_pointwise(9)}
+      @{thm period_pointwise(2)} x D dvd p
     |> cooper_thm @{thm cppi_pointwise} hyp (x, p) D S dp
   end;
 

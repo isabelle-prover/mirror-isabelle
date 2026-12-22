@@ -451,12 +451,26 @@ lemma bset_pointwise:
   shows
     "t - 1 \<in> S \<Longrightarrow> x = t \<longrightarrow> x - D = t"
     "t \<in> S \<Longrightarrow> x \<noteq> t \<longrightarrow> x - D \<noteq> t"
-    "x < t \<longrightarrow> x - D < t"
-    "x \<le> t \<longrightarrow> x - D \<le> t"
+  using bset(3,4) [OF D, THEN spec, THEN mp, OF _ S] by blast+
+
+lemma bset_pointwise_cover:
+  fixes x t D :: int
+  assumes S: "\<forall>j\<in>{1..D}. \<forall>b\<in>S. x \<noteq> b + j"
+  shows
     "t \<in> S \<Longrightarrow> x > t \<longrightarrow> x - D > t"
     "t - 1 \<in> S \<Longrightarrow> x \<ge> t \<longrightarrow> x - D \<ge> t"
-  using bset(3,4,7,8) [OF D, THEN spec, THEN mp, OF _ S] bset(5,6) [OF D, THEN spec, THEN mp, OF S]
-  by blast+
+proof -
+  have *: "\<not> (b < x \<and> x \<le> b + D)" if "b \<in> S" for b
+    using S [rule_format, of "x - b" b] that by auto
+  show "t \<in> S \<Longrightarrow> x > t \<longrightarrow> x - D > t" using * [of t] by auto
+  show "t - 1 \<in> S \<Longrightarrow> x \<ge> t \<longrightarrow> x - D \<ge> t" using * [of "t - 1"] by auto
+qed
+
+lemma bset_pointwise_mono:
+  fixes x t D :: int
+  assumes "0 < D"
+  shows "x < t \<longrightarrow> x - D < t" and "x \<le> t \<longrightarrow> x - D \<le> t"
+  using assms by simp_all
 
 lemma aset_pointwise:
   fixes x t D :: int
@@ -464,12 +478,26 @@ lemma aset_pointwise:
   shows
     "t + 1 \<in> S \<Longrightarrow> x = t \<longrightarrow> x + D = t"
     "t \<in> S \<Longrightarrow> x \<noteq> t \<longrightarrow> x + D \<noteq> t"
+  using aset(3,4) [OF D, THEN spec, THEN mp, OF _ S] by blast+
+
+lemma aset_pointwise_cover:
+  fixes x t D :: int
+  assumes S: "\<forall>j\<in>{1..D}. \<forall>b\<in>S. x \<noteq> b - j"
+  shows
     "t \<in> S \<Longrightarrow> x < t \<longrightarrow> x + D < t"
     "t + 1 \<in> S \<Longrightarrow> x \<le> t \<longrightarrow> x + D \<le> t"
-    "x > t \<longrightarrow> x + D > t"
-    "x \<ge> t \<longrightarrow> x + D \<ge> t"
-  using aset(3-6) [OF D, THEN spec, THEN mp, OF _ S] aset(7,8) [OF D, THEN spec, THEN mp, OF S]
-  by blast+
+proof -
+  have *: "\<not> (x < b \<and> b \<le> x + D)" if "b \<in> S" for b
+    using S [rule_format, of "b - x" b] that by auto
+  show "t \<in> S \<Longrightarrow> x < t \<longrightarrow> x + D < t" using * [of t] by auto
+  show "t + 1 \<in> S \<Longrightarrow> x \<le> t \<longrightarrow> x + D \<le> t" using * [of "t + 1"] by auto
+qed
+
+lemma aset_pointwise_mono:
+  fixes x t D :: int
+  assumes "0 < D"
+  shows "x > t \<longrightarrow> x + D > t" and "x \<ge> t \<longrightarrow> x + D \<ge> t"
+  using assms by simp_all
 
 lemma period_pointwise:
   fixes d t x D :: int
