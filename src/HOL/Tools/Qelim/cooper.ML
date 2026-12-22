@@ -101,13 +101,13 @@ val eval_ss =
     (Simplifier.del_simps @{thms insert_iff bex_triv});
 fun eval_simp_conv ctxt = Simplifier.rewrite (put_simpset eval_ss ctxt);
 
+val mk_int_number = Numeral_Conv.mk_neg_number \<^ctyp>\<open>int\<close>;
 val int_times_conv = Numeral_Conv.times_neg_conv \<^ctyp>\<open>int\<close>;
 val int_eq_conv = Numeral_Conv.eq_neg_conv \<^ctyp>\<open>int\<close>;
-val int_dvd_conv = Numeral_Conv.dvd_neg_conv \<^ctyp>\<open>int\<close>;
+val int_dvd_conv = Numeral_Conv.dvd_neg_conv mk_int_number \<^ctyp>\<open>int\<close>;
 val int_less_conv = Numeral_Conv.less_neg_conv \<^ctyp>\<open>int\<close>;
 val int_le_conv = Numeral_Conv.le_neg_conv \<^ctyp>\<open>int\<close>;
-val int_plus_conv = Numeral_Conv.plus_neg_conv \<^ctyp>\<open>int\<close>;
-val mk_int_number = Numeral_Conv.mk_neg_number \<^ctyp>\<open>int\<close>;
+val int_plus_conv = Numeral_Conv.plus_neg_conv mk_int_number \<^ctyp>\<open>int\<close>;
 
 (* numerals in the normal form of Numeral_Conv: 0, 1, numeral n, - 1 and - numeral n *)
 fun is_normal_number t =

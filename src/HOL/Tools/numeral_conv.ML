@@ -25,13 +25,16 @@ sig
   val less_neg_conv: ctyp -> cterm -> cterm -> thm
   val plus1_conv: ctyp -> cterm -> thm
   val plus_conv: ctyp -> cterm -> cterm -> thm
-  val plus_neg_conv: ctyp -> cterm -> cterm -> thm
   val times_conv: ctyp -> cterm -> cterm -> thm
   val times_neg_conv: ctyp -> cterm -> cterm -> thm
   val eq_conv: ctyp -> cterm -> cterm -> thm
   val eq_neg_conv: ctyp -> cterm -> cterm -> thm
   val dvd_conv: ctyp -> cterm -> cterm -> thm
-  val dvd_neg_conv: ctyp -> cterm -> cterm -> thm
+
+  (* The first argument is mk_neg_number partially applied to the same ctyp, such that it can be
+     shared. *)
+  val plus_neg_conv: (int -> cterm) -> ctyp -> cterm -> cterm -> thm
+  val dvd_neg_conv: (int -> cterm) -> ctyp -> cterm -> cterm -> thm
 end;
 
 structure Numeral_Conv: NUMERAL_CONV =
@@ -748,7 +751,7 @@ fun plus_conv a =
 (* sum of 0, 1, numeral n, - 1 and - numeral n: with different signs, the result z is computed
    first, and then justified by the sum of nonnegative numerals x + z == y *)
 
-fun plus_neg_conv a =
+fun plus_neg_conv mk a =
   let
     val plus = plus_conv a;
     val T = Thm.typ_of a;
@@ -757,7 +760,6 @@ fun plus_neg_conv a =
     val z_var = (("z", 0), T);
     fun inst_xyz x y z =
       Thm.instantiate (TVars.empty, Vars.make3 (x_var, x) (y_var, y) (z_var, z));
-    val mk = mk_number a;
 
     val minus_plus_minus =
       \<^instantiate>\<open>'a = a in
@@ -978,8 +980,8 @@ fun gen_dvd_conv times plus less mk a =
 fun dvd_conv a = gen_dvd_conv (times_conv a) (plus_conv a) (less_conv a) (mk_number a) a;
 
 (* divisibility of 0, 1, numeral n, - 1 and - numeral n by 1 and numeral d *)
-fun dvd_neg_conv a =
-  gen_dvd_conv (times_neg_conv a) (plus_neg_conv a) (less_neg_conv a) (mk_neg_number a) a;
+fun dvd_neg_conv mk a =
+  gen_dvd_conv (times_neg_conv a) (plus_neg_conv mk a) (less_neg_conv a) mk a;
 
 
 (* tests *)
@@ -990,14 +992,16 @@ val () =
     val lt = less_conv \<^ctyp>\<open>nat\<close>;
     val p1 = plus1_conv \<^ctyp>\<open>nat\<close>;
     val p = plus_conv \<^ctyp>\<open>nat\<close>;
-    val pn = plus_neg_conv \<^ctyp>\<open>'a::ring_1\<close>;
+    val mk = mk_neg_number \<^ctyp>\<open>'a::ring_1\<close>;
+    val pn = plus_neg_conv mk \<^ctyp>\<open>'a::ring_1\<close>;
     val t = times_conv \<^ctyp>\<open>nat\<close>;
     val tn = times_neg_conv \<^ctyp>\<open>'a::ring_1\<close>;
     val e = eq_conv \<^ctyp>\<open>nat\<close>;
     val en = eq_neg_conv \<^ctyp>\<open>'a::linordered_idom\<close>;
     val d = dvd_conv \<^ctyp>\<open>nat\<close>;
-    val dn = dvd_neg_conv \<^ctyp>\<open>'a::{discrete_linordered_semidom, linordered_idom}\<close>;
-    val mk = mk_neg_number \<^ctyp>\<open>'a::ring_1\<close>;
+    val dn =
+      let val a = \<^ctyp>\<open>'a::{discrete_linordered_semidom, linordered_idom}\<close>
+      in dvd_neg_conv (mk_neg_number a) a end;
     fun mk_ok k = Thm.term_of (mk k) aconv HOLogic.mk_number \<^typ>\<open>'a::ring_1\<close> k;
     fun le_proves m n prop = Thm.prop_of (le m n) aconv prop;
     fun lt_proves m n prop = Thm.prop_of (lt m n) aconv prop;
