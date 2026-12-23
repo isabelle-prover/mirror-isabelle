@@ -2001,26 +2001,16 @@ fun cooper_conv ctxt vs ct =
     fun add_lint ct = Termset.insert (lint vs (Thm.term_of ct));
     fun count_lints cts = Termset.size (fold add_lint cts Termset.empty);
     val use_minf = count_lints b0 <= count_lints a0;
-    (* lint vs t0 = t0, with dedicated proofs *)
-    fun lint_eq t0 =
-      let
-        val th = Thm.symmetric (lint_conv vs t0);
-        val (ca, cb) = Thm.dest_equals (Thm.cprop_of th);
-      in
-        Thm.implies_elim
-          \<^instantiate>\<open>a = ca and b = cb in lemma \<open>a \<equiv> b \<Longrightarrow> a = b\<close> for a b :: int by simp\<close>
-          th
-      end;
     val s0 =
       if use_minf then
         b0
       else
         a0;
-    val sths = map lint_eq s0;
-    (* the distinct left-hand sides of the equations, in reverse order of first occurrence *)
-    fun add_lhs eq (seen, cts) =
+    val sths = map (lint_conv vs) s0;
+    (* the distinct right-hand sides of the equations, in reverse order of first occurrence *)
+    fun add_rhs eq (seen, cts) =
       let
-        val cs = Thm.dest_arg1 (Thm.dest_arg (Thm.cprop_of eq));
+        val cs = Thm.rhs_of eq;
         val s = Thm.term_of cs;
       in
         if Termset.member seen s then
@@ -2028,7 +2018,7 @@ fun cooper_conv ctxt vs ct =
         else
           (Termset.insert s seen, cs :: cts)
       end;
-    val (_, rev_csl) = fold add_lhs sths (Termset.empty, []);
+    val (_, rev_csl) = fold add_rhs sths (Termset.empty, []);
     val S = fold (Thm.apply insert_tm #> Thm.apply) rev_csl emptyIS;
     (* tab extended with the proofs of y \<in> S for the elements y of S'; th: S' \<subseteq> S *)
     fun add_members cS' th tab =
@@ -2053,15 +2043,16 @@ fun cooper_conv ctxt vs ct =
     val inStab = add_members S S_sub Termtab.empty;
     fun entry eq =
       let
-        val (s, t) = Thm.dest_binop (Thm.dest_arg (Thm.cprop_of eq));
+        val t = Thm.lhs_of eq;
+        val s = Thm.rhs_of eq;
         val s_in = the (Termtab.lookup inStab (Thm.term_of s));
         val th =
           if s aconvc t then
             s_in
           else
             Thm.implies_elim (Thm.implies_elim
-              \<^instantiate>\<open>x = s and y = t and A = S in
-                lemma \<open>x = y \<Longrightarrow> x \<in> A \<Longrightarrow> y \<in> A\<close> for x y :: int by simp\<close>
+              \<^instantiate>\<open>s and t and A = S in
+                lemma \<open>t \<equiv> s \<Longrightarrow> s \<in> A \<Longrightarrow> t \<in> A\<close> for s t :: int by simp\<close>
               eq) s_in;
       in (Thm.term_of t, th) end;
     val in_tab = fold (Termtab.update o entry) sths Termtab.empty;
