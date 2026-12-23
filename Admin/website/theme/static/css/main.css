@@ -34,6 +34,10 @@ main { flex-grow: 1; }
 footer {
   border-top: 1px solid;
   margin-top: 1rem;
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 1rem
 }
 
 pre, code {
