@@ -2266,14 +2266,40 @@ val () =
     check \<^cterm>\<open>P \<or> (Q \<or> P)\<close> \<^term>\<open>P \<or> (Q \<or> P)\<close>
   end;
 
+(* whether both sides of th: A == B are the same object; constant time, unlike Thm.is_reflexive *)
+fun is_shared th = pointer_eq (Logic.dest_equals (Thm.prop_of th));
+
+val bool_idem_conv = bool_conv then_conv idem_conv;
+
+(* A == B for a conjunction or disjunction A: B is A with cv applied to its operands and simplified
+   at the top; constant time apart from cv, whereas then_conv would compare both sides of the
+   theorem for the operands, up to their first difference; if nothing changes, A stays shared *)
+fun simp_binop_conv cv ct =
+  let
+    val (cA, cB) = Thm.dest_binop ct;
+    val thA = cv cA;
+    val thB = cv cB;
+  in
+    if is_shared thA andalso is_shared thB then
+      bool_idem_conv ct
+    else
+      let
+        val th = Thm.combination (Thm.combination (Thm.reflexive (Thm.dest_fun2 ct)) thA) thB;
+        val th' = bool_idem_conv (Thm.rhs_of th);
+      in
+        if is_shared th' then
+          th
+        else
+          Thm.transitive th th'
+      end
+  end;
+
 (* A == A' for a formula A without quantifiers: A' is A with True and False, idempotence and
    complement simplified bottom-up *)
 fun bool_simp_conv ct =
   (case Thm.term_of ct of
-    \<^Const_>\<open>HOL.conj for _ _\<close> =>
-      (Conv.binop_conv bool_simp_conv then_conv bool_conv then_conv idem_conv) ct
-  | \<^Const_>\<open>HOL.disj for _ _\<close> =>
-      (Conv.binop_conv bool_simp_conv then_conv bool_conv then_conv idem_conv) ct
+    \<^Const_>\<open>HOL.conj for _ _\<close> => simp_binop_conv bool_simp_conv ct
+  | \<^Const_>\<open>HOL.disj for _ _\<close> => simp_binop_conv bool_simp_conv ct
   | \<^Const_>\<open>Not for _\<close> => (Conv.arg_conv bool_simp_conv then_conv bool_conv) ct
   | _ => Thm.reflexive ct);
 
@@ -2285,19 +2311,12 @@ fun not_nnf_conv ct =
       let
         val (cA, cB) = Thm.dest_binop (Thm.dest_arg ct);
         val th = \<^instantiate>\<open>A = cA and B = cB in lemma \<open>\<not> (A \<and> B) \<equiv> \<not> A \<or> \<not> B\<close> by simp\<close>;
-      in
-        Thm.transitive th
-          ((Conv.binop_conv not_nnf_conv then_conv bool_conv then_conv idem_conv)
-            (Thm.rhs_of th))
-      end
+      in Thm.transitive th (simp_binop_conv not_nnf_conv (Thm.rhs_of th)) end
   | \<^Const_>\<open>Not for \<^Const_>\<open>HOL.disj for _ _\<close>\<close> =>
       let
         val (cA, cB) = Thm.dest_binop (Thm.dest_arg ct);
         val th = \<^instantiate>\<open>A = cA and B = cB in lemma \<open>\<not> (A \<or> B) \<equiv> \<not> A \<and> \<not> B\<close> by simp\<close>;
-      in
-        Thm.transitive th
-          ((Conv.binop_conv not_nnf_conv then_conv bool_conv then_conv idem_conv) (Thm.rhs_of th))
-      end
+      in Thm.transitive th (simp_binop_conv not_nnf_conv (Thm.rhs_of th)) end
   | \<^Const_>\<open>Not for \<^Const_>\<open>Not for _\<close>\<close> =>
       \<^instantiate>\<open>A = \<open>Thm.dest_arg (Thm.dest_arg ct)\<close> in lemma \<open>\<not> \<not> A \<equiv> A\<close> by simp\<close>
   | _ => bool_conv ct);
@@ -2332,7 +2351,7 @@ fun disj_not_nnf_conv ct =
   let val (cC, cP) = Thm.dest_binop ct in
     (case not_nnf_eq cP cC of
       SOME th => (Conv.arg1_conv (K (Thm.symmetric th)) then_conv idem_conv) ct
-    | NONE => (bool_conv then_conv idem_conv) ct)
+    | NONE => bool_idem_conv ct)
   end;
 
 (* (P & C) == D for P and C in NNF: D is False if C is the NNF of ~ P, and P & C with True and
@@ -2341,7 +2360,7 @@ fun conj_not_nnf_conv ct =
   let val (cP, cC) = Thm.dest_binop ct in
     (case not_nnf_eq cP cC of
       SOME th => (Conv.arg_conv (K (Thm.symmetric th)) then_conv idem_conv) ct
-    | NONE => (bool_conv then_conv idem_conv) ct)
+    | NONE => bool_idem_conv ct)
   end;
 
 (* A == B for a formula A without quantifiers: B is the NNF of A, as with the simplifier and
@@ -2349,10 +2368,8 @@ fun conj_not_nnf_conv ct =
    and False, idempotence and complement are simplified at each conjunction and disjunction *)
 fun nnf_conv ct =
   (case Thm.term_of ct of
-    \<^Const_>\<open>HOL.conj for _ _\<close> =>
-      (Conv.binop_conv nnf_conv then_conv bool_conv then_conv idem_conv) ct
-  | \<^Const_>\<open>HOL.disj for _ _\<close> =>
-      (Conv.binop_conv nnf_conv then_conv bool_conv then_conv idem_conv) ct
+    \<^Const_>\<open>HOL.conj for _ _\<close> => simp_binop_conv nnf_conv ct
+  | \<^Const_>\<open>HOL.disj for _ _\<close> => simp_binop_conv nnf_conv ct
   | \<^Const_>\<open>HOL.implies for _ _\<close> => imp_nnf_conv ct
   | \<^Const_>\<open>HOL.eq \<^Type>\<open>bool\<close> for _ _\<close> =>
       (Conv.binop_conv nnf_conv then_conv iff_nnf_conv) ct
@@ -2377,18 +2394,12 @@ and neg_nnf_conv ct =
       let
         val (cA, cB) = Thm.dest_binop (Thm.dest_arg ct);
         val th = \<^instantiate>\<open>A = cA and B = cB in lemma \<open>\<not> (A \<and> B) \<equiv> \<not> A \<or> \<not> B\<close> by simp\<close>;
-      in
-        Thm.transitive th
-          ((Conv.binop_conv neg_nnf_conv then_conv bool_conv then_conv idem_conv) (Thm.rhs_of th))
-      end
+      in Thm.transitive th (simp_binop_conv neg_nnf_conv (Thm.rhs_of th)) end
   | \<^Const_>\<open>Not for \<^Const_>\<open>HOL.disj for _ _\<close>\<close> =>
       let
         val (cA, cB) = Thm.dest_binop (Thm.dest_arg ct);
         val th = \<^instantiate>\<open>A = cA and B = cB in lemma \<open>\<not> (A \<or> B) \<equiv> \<not> A \<and> \<not> B\<close> by simp\<close>;
-      in
-        Thm.transitive th
-          ((Conv.binop_conv neg_nnf_conv then_conv bool_conv then_conv idem_conv) (Thm.rhs_of th))
-      end
+      in Thm.transitive th (simp_binop_conv neg_nnf_conv (Thm.rhs_of th)) end
   | \<^Const_>\<open>Not for \<^Const_>\<open>HOL.implies for _ _\<close>\<close> =>
       let
         val (cA, cB) = Thm.dest_binop (Thm.dest_arg ct);
@@ -2455,13 +2466,12 @@ and iff_nnf_conv ct =
             val th =
               \<^instantiate>\<open>A = cA and B = cB in
                 lemma \<open>(A = B) \<equiv> (A \<and> B) \<or> (\<not> A \<and> \<not> B)\<close> by (simp only: nnf_simps)\<close>;
-            val conj_conv = bool_conv then_conv idem_conv;
           in
             Thm.transitive th
               ((Conv.combination_conv
-                  (Conv.arg_conv conj_conv)
-                  (Conv.binop_conv not_nnf_conv then_conv conj_conv)
-                then_conv bool_conv then_conv idem_conv)
+                  (Conv.arg_conv bool_idem_conv)
+                  (simp_binop_conv not_nnf_conv)
+                then_conv bool_idem_conv)
                 (Thm.rhs_of th))
           end)
   end;
