@@ -26,7 +26,16 @@ exception COOPER of string;
    equal copy of A is still correct, but costs its callers an unnecessary inference *)
 fun is_shared th = pointer_eq (Logic.dest_equals (Thm.prop_of th));
 
-(* like Conv.arg_conv and Conv.binop_conv, but A == A is Thm.reflexive if cv changes nothing *)
+(* like Thm.transitive, but without an inference if one of the theorems changes nothing *)
+fun shared_transitive th1 th2 =
+  if is_shared th1 then
+    th2
+  else if is_shared th2 then
+    th1
+  else
+    Thm.transitive th1 th2;
+
+(* like the combinators in Conv, but A == A is Thm.reflexive if cv changes nothing *)
 
 fun shared_arg_conv cv ct =
   let val th = cv (Thm.dest_arg ct) in
@@ -34,6 +43,16 @@ fun shared_arg_conv cv ct =
       Thm.reflexive ct
     else
       Thm.combination (Thm.reflexive (Thm.dest_fun ct)) th
+  end;
+
+fun shared_arg1_conv cv ct =
+  let val th = cv (Thm.dest_arg1 ct) in
+    if is_shared th then
+      Thm.reflexive ct
+    else
+      let val (cf, cB) = Thm.dest_comb ct in
+        Thm.combination (Thm.combination (Thm.reflexive (Thm.dest_fun cf)) th) (Thm.reflexive cB)
+      end
   end;
 
 fun shared_binop_conv cv ct =
@@ -205,7 +224,7 @@ fun drop_multiples cg th =
                     for g c x r :: int
                   by (unfold atomize_eq) (simp add: dvd_add_right_iff dvd_mult2)\<close>
                 (int_dvd_conv cg cc);
-          in drop_multiples cg (Thm.transitive th th') end
+          in drop_multiples cg (shared_transitive th th') end
         else
           th
     | _ => th)
@@ -221,7 +240,7 @@ fun coeff_gcd g \<^Const_>\<open>plus _ for \<^Const_>\<open>times _ for c _\<cl
 (* A == False for A = (g dvd t), where g divides the coefficients of t, but not its constant *)
 fun dvd_constant cg cA =
   let val th = drop_multiples cg (Thm.reflexive cA)
-  in Thm.transitive th (int_dvd_conv cg (Thm.dest_arg (Thm.rhs_of th))) end;
+  in shared_transitive th (int_dvd_conv cg (Thm.dest_arg (Thm.rhs_of th))) end;
 
 in
 
@@ -342,7 +361,7 @@ fun numeral_tail_conv ctxt ct =
   (case Thm.term_of ct of
     \<^Const_>\<open>plus _ for \<^Const_>\<open>times _ for c v\<close> k\<close> =>
       if not (is_number v) then
-        Conv.arg_conv (numeral_tail_conv ctxt) ct
+        shared_arg_conv (numeral_tail_conv ctxt) ct
       else if not (is_normal_number v andalso is_normal_number k) then
         eval_simp_conv ctxt ct
       else
@@ -355,12 +374,12 @@ fun numeral_tail_conv ctxt ct =
               let
                 val th = \<^instantiate>\<open>i = ci and k = ck in
                   lemma \<open>1 * i + k \<equiv> i + k\<close> for i k :: int by simp\<close>;
-              in Thm.transitive th (int_plus_conv ci ck) end
+              in shared_transitive th (int_plus_conv ci ck) end
           | \<^Const_>\<open>uminus _ for \<^Const_>\<open>one_class.one _\<close>\<close> =>
               let
                 val th = \<^instantiate>\<open>i = ci and k = ck in
                   lemma \<open>- 1 * i + k \<equiv> - i + k\<close> for i k :: int by simp\<close>;
-              in Thm.transitive th (int_plus_conv (Thm.dest_arg1 (Thm.rhs_of th)) ck) end
+              in shared_transitive th (int_plus_conv (Thm.dest_arg1 (Thm.rhs_of th)) ck) end
           | _ => eval_simp_conv ctxt ct)
         end
   | _ => Conv.all_conv ct);
@@ -369,16 +388,16 @@ fun inst_atom_conv ctxt ct =
   let
     val th =
       (case Thm.term_of ct of
-        _ $ _ $ _ => Conv.binop_conv (numeral_tail_conv ctxt) ct
+        _ $ _ $ _ => shared_binop_conv (numeral_tail_conv ctxt) ct
       | _ => Thm.reflexive ct);
     val rhs = Thm.rhs_of th;
   in
     if Term.exists_subterm is_Free (Thm.term_of rhs) then
       (case gcd_false rhs of
-        SOME th' => Thm.transitive th th'
+        SOME th' => shared_transitive th th'
       | NONE => th)
     else
-      Thm.transitive th (ground_atom_conv ctxt rhs)
+      shared_transitive th (ground_atom_conv ctxt rhs)
   end;
 
 (* A == A' for an instance A of a body normalized by linearize_conv (see numeral_tail_conv): A' is
@@ -396,13 +415,13 @@ fun inst_conv ctxt ct =
 
 and inst_binop_conv ctxt absorb ct =
   let
-    val th = Conv.arg1_conv (inst_conv ctxt) ct;
+    val th = shared_arg1_conv (inst_conv ctxt) ct;
     val rhs = Thm.rhs_of th;
   in
     if Thm.term_of (Thm.dest_arg1 rhs) aconv absorb then
-      Thm.transitive th (bool_conv rhs)
+      shared_transitive th (bool_conv rhs)
     else
-      Thm.transitive th ((shared_arg_conv (inst_conv ctxt) then_conv bool_conv) rhs)
+      shared_transitive th ((shared_arg_conv (inst_conv ctxt) then_conv bool_conv) rhs)
   end;
 
 (* th: Bex B0 P == L \/ Bex B P where L (given as cL) is the disjunction of the instances of P for
@@ -416,12 +435,12 @@ fun expand_bex_set cL cB cP th =
           \<^instantiate>\<open>L = cL and a = ca and B = cB' and P = cP in
             lemma \<open>L \<or> Bex (insert a B) P \<equiv> (L \<or> P a) \<or> Bex B P\<close> for a :: int
             by (simp add: disj_assoc)\<close>
-          |> Thm.transitive th
-          |> Conv.fconv_rule (Conv.arg_conv (Conv.arg1_conv bool_conv));
+          |> shared_transitive th
+          |> Conv.fconv_rule (shared_arg_conv (shared_arg1_conv bool_conv));
         val cL' = Thm.dest_arg1 (Thm.rhs_of th');
       in expand_bex_set cL' cB' cP th' end
   | \<^Const_>\<open>bot _\<close> =>
-      Thm.transitive th
+      shared_transitive th
         \<^instantiate>\<open>L = cL and P = cP in lemma \<open>L \<or> Bex {} P \<equiv> L\<close> for P :: \<open>int \<Rightarrow> bool\<close> by simp\<close>
   | _ => raise CTERM ("expand_bex_set", [cB]));
 
@@ -597,8 +616,8 @@ and expand_conv ctxt norm ct =
         | (SOME norm, Abs _) =>
             let
               fun body_conv (cJ, _) = bex_set_conv then_conv norm cJ;
-              val th = Conv.arg_conv (Conv.abs_conv body_conv ctxt) ct;
-            in Thm.transitive th (expand_bex ctxt (inst_conv ctxt) (Thm.rhs_of th)) end
+              val th = shared_arg_conv (Conv.abs_conv body_conv ctxt) ct;
+            in shared_transitive th (expand_bex ctxt (inst_conv ctxt) (Thm.rhs_of th)) end
         | _ => expand_bex ctxt (expand_eval_conv ctxt) ct)
       else Conv.all_conv ct
   | \<^Const_>\<open>HOL.conj for _ _\<close> => expand_binop_conv ctxt norm \<^Const>\<open>False\<close> ct
@@ -616,13 +635,13 @@ and expand_conv ctxt norm ct =
    cooper_conv if one of the instances of the formula at infinity is True *)
 and expand_binop_conv ctxt norm absorb ct =
   let
-    val th = Conv.arg1_conv (expand_conv ctxt norm) ct;
+    val th = shared_arg1_conv (expand_conv ctxt norm) ct;
     val rhs = Thm.rhs_of th;
   in
     if Thm.term_of (Thm.dest_arg1 rhs) aconv absorb then
-      Thm.transitive th (bool_conv rhs)
+      shared_transitive th (bool_conv rhs)
     else
-      Thm.transitive th ((shared_arg_conv (expand_conv ctxt norm) then_conv bool_conv) rhs)
+      shared_transitive th ((shared_arg_conv (expand_conv ctxt norm) then_conv bool_conv) rhs)
   end
 
 and expand_bex ctxt inst ct =
@@ -648,18 +667,18 @@ and expand_bex_interval ctxt inst stride cL ci cj cP th =
           \<^instantiate>\<open>L = cL and i = ci and j = cj and P = cP in
             lemma \<open>(i \<le> j) \<equiv> False \<Longrightarrow> L \<or> Bex {i..j} P \<equiv> L\<close> for i j :: int by simp\<close>
           le
-        |> Thm.transitive th
+        |> shared_transitive th
     | _ =>
         let
           val (ck, step, stride') = step_bex_interval stride cL ci cj cP le;
           val th' =
-            Thm.transitive th step
-            |> Conv.fconv_rule (Conv.arg_conv (Conv.arg1_conv
-                (Conv.arg_conv inst then_conv bool_conv)));
+            shared_transitive th step
+            |> Conv.fconv_rule (shared_arg_conv (shared_arg1_conv
+                (shared_arg_conv inst then_conv bool_conv)));
           val cL' = Thm.dest_arg1 (Thm.rhs_of th');
         in
           (case Thm.term_of cL' of
-            \<^Const_>\<open>True\<close> => Conv.fconv_rule (Conv.arg_conv bool_conv) th'
+            \<^Const_>\<open>True\<close> => Conv.fconv_rule (shared_arg_conv bool_conv) th'
           | _ => expand_bex_interval ctxt inst stride' cL' ck cj cP th')
         end)
   end;
@@ -678,7 +697,7 @@ fun split_disj th =
           val (p, cqr) = Thm.dest_binop rhs;
           val (q, r) = Thm.dest_binop cqr;
         in
-          split_disj (Thm.transitive th
+          split_disj (shared_transitive th
             \<^instantiate>\<open>p and q and r in lemma \<open>p \<or> (q \<or> r) \<equiv> (p \<or> q) \<or> r\<close> by simp\<close>)
         end
     | _ => th)
@@ -696,12 +715,12 @@ fun shift_disj th =
           (case q of
             \<^Const_>\<open>HOL.disj for _ _\<close> =>
               let val (q1, q2) = Thm.dest_binop cq in
-                shift_disj (Thm.transitive th
+                shift_disj (shared_transitive th
                   \<^instantiate>\<open>p and q1 and q2 and r in
                     lemma \<open>(p \<or> (q1 \<or> q2)) \<or> r \<equiv> ((p \<or> q1) \<or> q2) \<or> r\<close> by simp\<close>)
               end
           | _ =>
-              shift_disj (Thm.transitive th
+              shift_disj (shared_transitive th
                 \<^instantiate>\<open>p and q = cq and r in
                   lemma \<open>(p \<or> q) \<or> r \<equiv> p \<or> (q \<or> r)\<close> by simp\<close>))
         end
@@ -1180,7 +1199,7 @@ fun neg_numeral_conv ct =
 (* n == n' for a numeral n and its normal form n' *)
 fun norm_number_conv ct =
   (case Thm.term_of ct of
-    \<^Const_>\<open>uminus _ for _\<close> => (Conv.arg_conv norm_number_conv then_conv neg_numeral_conv) ct
+    \<^Const_>\<open>uminus _ for _\<close> => (shared_arg_conv norm_number_conv then_conv neg_numeral_conv) ct
   | \<^Const_>\<open>numeral _ for \<^Const_>\<open>Num.One\<close>\<close> => @{lemma \<open>numeral Num.One \<equiv> (1::int)\<close> by simp}
   | _ => Thm.reflexive ct);
 
@@ -1196,9 +1215,9 @@ fun neg_linear_conv ct =
           \<^instantiate>\<open>c = cc and v = cv and r = cr in
             lemma \<open>- (c * v + r) \<equiv> - c * v + - r\<close> for c v r :: int by simp\<close>;
       in
-        Thm.transitive th
-          ((Conv.arg1_conv (Conv.arg1_conv neg_numeral_conv) then_conv
-            Conv.arg_conv neg_linear_conv) (Thm.rhs_of th))
+        shared_transitive th
+          ((shared_arg1_conv (shared_arg1_conv neg_numeral_conv) then_conv
+            shared_arg_conv neg_linear_conv) (Thm.rhs_of th))
       end
   | _ => neg_numeral_conv ct);
 
@@ -1209,7 +1228,7 @@ fun negated_atom_conv vs ct =
   let
     fun check th = if is_lin vs (Thm.term_of (Thm.rhs_of th)) then SOME th else NONE;
     fun is_zero cs = (case Thm.term_of cs of \<^Const_>\<open>zero_class.zero _\<close> => true | _ => false);
-    fun neg_rhs th = Conv.fconv_rule (Conv.arg_conv (Conv.arg_conv neg_linear_conv)) th;
+    fun neg_rhs th = Conv.fconv_rule (shared_arg_conv (shared_arg_conv neg_linear_conv)) th;
   in
     (case Thm.term_of ct of
       \<^Const_>\<open>Not for \<^Const_>\<open>less \<^Type>\<open>int\<close> for _ _\<close>\<close> =>
@@ -1295,7 +1314,7 @@ fun mult_add_lin_conv cg ce cL' =
         val th = int_times_conv cg cL';
         val th' = Thm.combination (Thm.combination (Thm.reflexive \<^cterm>\<open>(+) :: int \<Rightarrow> _\<close>) th)
           (Thm.reflexive ce);
-      in Thm.transitive th' (int_plus_conv (Thm.rhs_of th) ce) end);
+      in shared_transitive th' (int_plus_conv (Thm.rhs_of th) ce) end);
 
 (* linear terms and atoms in normal form with dedicated proofs: t == lint vs t and t == lin vs t;
    the recursion follows the structure of t and the summands of the normal forms *)
@@ -1387,31 +1406,31 @@ fun lin_term_conv vs ct =
       norm_number_conv ct
     else
       (case t of
-        \<^Const_>\<open>uminus _ for _\<close> => (Conv.arg_conv (lin_term_conv vs) then_conv neg_linear_conv) ct
+        \<^Const_>\<open>uminus _ for _\<close> => (shared_arg_conv (lin_term_conv vs) then_conv neg_linear_conv) ct
       | \<^Const_>\<open>plus _ for _ _\<close> =>
           let
-            val th = Conv.binop_conv (lin_term_conv vs) ct;
+            val th = shared_binop_conv (lin_term_conv vs) ct;
             val (cL1, cL2) = Thm.dest_binop (Thm.rhs_of th);
-          in Thm.transitive th (add_lin_conv vs cL1 cL2) end
+          in shared_transitive th (add_lin_conv vs cL1 cL2) end
       | \<^Const_>\<open>minus _ for _ _\<close> =>
           let
             val (cs, ct') = Thm.dest_binop ct;
             val th =
               \<^instantiate>\<open>s = cs and t = ct' in lemma \<open>s - t \<equiv> s + - t\<close> for s t :: int by simp\<close>;
-          in Thm.transitive th (lin_term_conv vs (Thm.rhs_of th)) end
+          in shared_transitive th (lin_term_conv vs (Thm.rhs_of th)) end
       | \<^Const_>\<open>times _ for _ _\<close> =>
           let
-            val th = Conv.binop_conv (lin_term_conv vs) ct;
+            val th = shared_binop_conv (lin_term_conv vs) ct;
             val (cs, ct') = Thm.dest_binop (Thm.rhs_of th);
           in
             if is_number (Thm.term_of cs) then
-              Thm.transitive th (cmul_lin_conv cs ct')
+              shared_transitive th (cmul_lin_conv cs ct')
             else if is_number (Thm.term_of ct') then
               let
                 val th' =
                   \<^instantiate>\<open>a = cs and b = ct' in
                     lemma \<open>a * b \<equiv> b * a\<close> for a b :: int by (simp only: mult.commute)\<close>;
-              in Thm.transitive (Thm.transitive th th') (cmul_lin_conv ct' cs) end
+              in shared_transitive (shared_transitive th th') (cmul_lin_conv ct' cs) end
             else
               raise COOPER "lint: not linear"
           end
@@ -1427,14 +1446,14 @@ fun lint_conv vs ct =
 (* 0 REL c * v + r == c' * v REL' r' with c' > 0, for c < 0 and c > 0 respectively *)
 
 fun neg_coeff th =
-  Conv.fconv_rule (Conv.arg_conv (Conv.arg1_conv (Conv.arg1_conv neg_numeral_conv))) th;
+  Conv.fconv_rule (shared_arg_conv (shared_arg1_conv (shared_arg1_conv neg_numeral_conv))) th;
 
 fun eq_neg_lemma cc cv cr =
   neg_coeff \<^instantiate>\<open>c = cc and v = cv and r = cr in
     lemma \<open>0 = c * v + r \<equiv> - c * v = r\<close> for c v r :: int by (unfold atomize_eq) auto\<close>;
 
 fun eq_pos_lemma cc cv cr =
-  Conv.fconv_rule (Conv.arg_conv (Conv.arg_conv neg_linear_conv))
+  Conv.fconv_rule (shared_arg_conv (shared_arg_conv neg_linear_conv))
     \<^instantiate>\<open>c = cc and v = cv and r = cr in
       lemma \<open>0 = c * v + r \<equiv> c * v = - r\<close> for c v r :: int by (unfold atomize_eq) auto\<close>;
 
@@ -1443,7 +1462,7 @@ fun less_neg_lemma cc cv cr =
     lemma \<open>0 < c * v + r \<equiv> - c * v < r\<close> for c v r :: int by (unfold atomize_eq) auto\<close>;
 
 fun less_pos_lemma cc cv cr =
-  Conv.fconv_rule (Conv.arg_conv (Conv.arg1_conv neg_linear_conv))
+  Conv.fconv_rule (shared_arg_conv (shared_arg1_conv neg_linear_conv))
     \<^instantiate>\<open>c = cc and v = cv and r = cr in
       lemma \<open>0 < c * v + r \<equiv> - r < c * v\<close> for c v r :: int by (unfold atomize_eq) auto\<close>;
 
@@ -1452,7 +1471,7 @@ fun le_neg_lemma cc cv cr =
     lemma \<open>0 \<le> c * v + r \<equiv> - c * v \<le> r\<close> for c v r :: int by (unfold atomize_eq) auto\<close>;
 
 fun le_pos_lemma cc cv cr =
-  Conv.fconv_rule (Conv.arg_conv (Conv.arg1_conv neg_linear_conv))
+  Conv.fconv_rule (shared_arg_conv (shared_arg1_conv neg_linear_conv))
     \<^instantiate>\<open>c = cc and v = cv and r = cr in
       lemma \<open>0 \<le> c * v + r \<equiv> - r \<le> c * v\<close> for c v r :: int by (unfold atomize_eq) auto\<close>;
 
@@ -1465,7 +1484,7 @@ fun lin_atom_conv ctxt [] ct = Thm.reflexive ct
         (* th: ct == (s REL t == 0 REL t - s) *)
         fun lead neg_lemma pos_lemma th =
           let
-            val th' = Conv.fconv_rule (Conv.arg_conv (Conv.arg_conv (lin_term_conv vs))) th;
+            val th' = Conv.fconv_rule (shared_arg_conv (shared_arg_conv (lin_term_conv vs))) th;
             val cL = Thm.dest_arg (Thm.rhs_of th');
           in
             (case Thm.term_of cL of
@@ -1478,9 +1497,9 @@ fun lin_atom_conv ctxt [] ct = Thm.reflexive ct
                     val (cc, cv) = Thm.dest_binop ccv;
                   in
                     if dest_number c < 0 then
-                      Thm.transitive th' (neg_lemma cc cv cr)
+                      shared_transitive th' (neg_lemma cc cv cr)
                     else
-                      Thm.transitive th' (pos_lemma cc cv cr)
+                      shared_transitive th' (pos_lemma cc cv cr)
                   end
             | _ => th')
           end;
@@ -1492,15 +1511,15 @@ fun lin_atom_conv ctxt [] ct = Thm.reflexive ct
               val th =
                 \<^instantiate>\<open>s = cs and t = ct' in
                   lemma \<open>\<not> s < t \<equiv> t \<le> s\<close> for s t :: int by (unfold atomize_eq) auto\<close>;
-            in Thm.transitive th (lin_atom_conv ctxt vs (Thm.rhs_of th)) end
+            in shared_transitive th (lin_atom_conv ctxt vs (Thm.rhs_of th)) end
         | \<^Const_>\<open>Not for \<^Const_>\<open>less_eq \<^Type>\<open>int\<close> for _ _\<close>\<close> =>
             let
               val (cs, ct') = Thm.dest_binop (Thm.dest_arg ct);
               val th =
                 \<^instantiate>\<open>s = cs and t = ct' in
                   lemma \<open>\<not> s \<le> t \<equiv> t < s\<close> for s t :: int by (unfold atomize_eq) auto\<close>;
-            in Thm.transitive th (lin_atom_conv ctxt vs (Thm.rhs_of th)) end
-        | \<^Const_>\<open>Not for _\<close> => Conv.arg_conv (lin_atom_conv ctxt vs) ct
+            in shared_transitive th (lin_atom_conv ctxt vs (Thm.rhs_of th)) end
+        | \<^Const_>\<open>Not for _\<close> => shared_arg_conv (lin_atom_conv ctxt vs) ct
         | \<^Const_>\<open>HOL.eq \<^Type>\<open>int\<close> for _ _\<close> =>
             let val (cs, ct') = Thm.dest_binop ct in
               lead eq_neg_lemma eq_pos_lemma
@@ -1599,7 +1618,7 @@ fun cancel ctxt c g ct L1 L2 =
     val th1 = Thm.symmetric (mult_lin_conv cg ca);
     val th2 = Thm.symmetric (mult_lin_conv cg cb);
     val th = Thm.combination (Thm.combination (Thm.reflexive (Thm.dest_fun2 ct)) th1) th2;
-  in Thm.transitive th (cancel_lemma c ck ca cb) end;
+  in shared_transitive th (cancel_lemma c ck ca cb) end;
 
 fun nonpos_conds cg ce th =
   Thm.implies_elim
@@ -1730,7 +1749,7 @@ in
 
 fun cancel_factor ctxt th =
   (case cancel_rel ctxt (Thm.rhs_of th) of
-    SOME th' => Thm.transitive th th'
+    SOME th' => shared_transitive th th'
   | NONE => th);
 
 end;
@@ -1741,7 +1760,7 @@ fun one_dvd_true th =
   (case Thm.term_of (Thm.rhs_of th) of
     \<^Const_>\<open>dvd _ for \<^Const_>\<open>one_class.one _\<close> _\<close> =>
       let val ct = Thm.dest_arg (Thm.rhs_of th) in
-        Thm.transitive th
+        shared_transitive th
           \<^instantiate>\<open>t = ct in lemma \<open>1 dvd t \<equiv> True\<close> for t :: int by simp\<close>
       end
   | _ => th);
@@ -1753,13 +1772,13 @@ fun gcd_false_rule th =
     \<^Const_>\<open>Not for _\<close> =>
       (case gcd_false (Thm.dest_arg (Thm.rhs_of th)) of
         SOME th' =>
-          let val th'' = Thm.transitive th (Drule.arg_cong_rule \<^cterm>\<open>Not\<close> th') in
-            Thm.transitive th'' (bool_conv (Thm.rhs_of th''))
+          let val th'' = shared_transitive th (Drule.arg_cong_rule \<^cterm>\<open>Not\<close> th') in
+            shared_transitive th'' (bool_conv (Thm.rhs_of th''))
           end
       | NONE => th)
   | _ =>
       (case gcd_false (Thm.rhs_of th) of
-        SOME th' => Thm.transitive th th'
+        SOME th' => shared_transitive th th'
       | NONE => th));
 
 (* d dvd t == d dvd t' for t = t' + d * m, where the constant of t' is the symmetric residue
@@ -1851,12 +1870,12 @@ fun dvd_mod_conv _ [] _ = NONE
                     \<^instantiate>\<open>d = cd and t = cu and t' = ct' and m = cm in
                       lemma \<open>t' + d * m \<equiv> t \<Longrightarrow> (d dvd t) \<equiv> (d dvd t')\<close> for d t t' m :: int
                         by (unfold atomize_eq, hypsubst_thin) (simp add: dvd_add_left_iff)\<close>
-                    (Thm.transitive
+                    (shared_transitive
                       (Thm.combination (Thm.reflexive (Thm.apply \<^cterm>\<open>(+) :: int \<Rightarrow> _\<close> ct')) th1)
                       th2);
               in
                 if is_number t' then
-                  SOME (Thm.transitive th (int_dvd_conv cd ct'))
+                  SOME (shared_transitive th (int_dvd_conv cd ct'))
                 else
                   SOME th
               end
@@ -1869,33 +1888,33 @@ fun linearize_conv ctxt vs ct =
   (case Thm.term_of ct of
     \<^Const_>\<open>dvd _ for _ _\<close> =>
       let
-        val th0 = Conv.binop_conv (lint_conv vs) ct;
+        val th0 = shared_binop_conv (lint_conv vs) ct;
         (* the divisor in normal form, as expected by the numeral arithmetic *)
         val th =
           if is_normal_number (Thm.term_of (Thm.dest_arg1 (Thm.rhs_of th0))) then
             th0
           else
-            Conv.fconv_rule (Conv.arg_conv (Conv.arg1_conv norm_number_conv)) th0;
+            Conv.fconv_rule (shared_arg_conv (shared_arg1_conv norm_number_conv)) th0;
         val (cd, ct') = Thm.dest_binop (Thm.rhs_of th);
         val d = Thm.term_of cd;
       in
         if is_number d andalso is_number (Thm.term_of ct') then
-          Thm.transitive th
-            ((Conv.arg_conv norm_number_conv then_conv ground_atom_conv ctxt) (Thm.rhs_of th))
+          shared_transitive th
+            ((shared_arg_conv norm_number_conv then_conv ground_atom_conv ctxt) (Thm.rhs_of th))
         else if d aconv zero then
           let
             val th' =
-              Thm.transitive th
+              shared_transitive th
                 \<^instantiate>\<open>t = ct' in lemma \<open>0 dvd t \<equiv> t = 0\<close> for t :: int by simp\<close>;
-          in Thm.transitive th' (linearize_conv ctxt vs (Thm.rhs_of th')) end
+          in shared_transitive th' (linearize_conv ctxt vs (Thm.rhs_of th')) end
         else
           let
             val dth =
               (case perhaps_number d of
                 SOME n =>
                   if n < 0 then
-                    Conv.fconv_rule (Conv.arg_conv (Conv.arg1_conv norm_number_conv))
-                      (Thm.transitive th
+                    Conv.fconv_rule (shared_arg_conv (shared_arg1_conv norm_number_conv))
+                      (shared_transitive th
                         \<^instantiate>\<open>d = cd and t = ct' in
                           lemma \<open>d dvd t \<equiv> - d dvd t\<close> for d t :: int by simp\<close>)
                     handle TERM _ => th
@@ -1904,7 +1923,7 @@ fun linearize_conv ctxt vs ct =
               | NONE => raise COOPER "linearize_conv: not linear");
             val rth =
               (case dvd_mod_conv ctxt vs (Thm.rhs_of dth) of
-                SOME th' => Thm.transitive dth th'
+                SOME th' => shared_transitive dth th'
               | NONE => dth);
             (* the leading coefficient made positive *)
             val pth =
@@ -1912,8 +1931,8 @@ fun linearize_conv ctxt vs ct =
                 \<^Const_>\<open>dvd _ for _ \<^Const_>\<open>plus _ for \<^Const_>\<open>times _ for c _\<close> _\<close>\<close> =>
                   if dest_number c < 0 then
                     let val (cd', ct'') = Thm.dest_binop (Thm.rhs_of rth) in
-                      Conv.fconv_rule (Conv.arg_conv (Conv.arg_conv (lint_conv vs)))
-                        (Thm.transitive rth
+                      Conv.fconv_rule (shared_arg_conv (shared_arg_conv (lint_conv vs)))
+                        (shared_transitive rth
                           \<^instantiate>\<open>d = cd' and t = ct'' in
                             lemma \<open>d dvd t \<equiv> d dvd - t\<close> for d t :: int by simp\<close>)
                     end
@@ -1923,7 +1942,7 @@ fun linearize_conv ctxt vs ct =
           in gcd_false_rule (one_dvd_true (cancel_factor ctxt pth)) end
       end
   | \<^Const_>\<open>Not for \<^Const_>\<open>dvd _ for _ _\<close>\<close> =>
-      (Conv.arg_conv (linearize_conv ctxt vs) then_conv bool_conv) ct
+      (shared_arg_conv (linearize_conv ctxt vs) then_conv bool_conv) ct
   | t =>
       if is_intrel t then
         gcd_false_rule (cancel_factor ctxt
@@ -1976,7 +1995,7 @@ fun scale_rel_conv k ct =
         Thm.combination
           (Thm.combination (Thm.reflexive (Thm.dest_fun2 ct)) (mult_lin_conv cg ca))
           (mult_lin_conv cg cb);
-    in Thm.transitive th1 th2 end;
+    in shared_transitive th1 th2 end;
 
 in
 
@@ -2021,13 +2040,13 @@ fun unify q =
             lemma \<open>(\<exists>x. P (l * x)) \<equiv> (\<exists>x. l dvd (x + 0) \<and> P x)\<close> for l :: int
               by (rule unity_coeff_ex)\<close>;
         val thf =
-          Thm.transitive th
-            (Thm.transitive
+          shared_transitive th
+            (shared_transitive
               (Thm.symmetric (Thm.beta_conversion true (Thm.dest_arg1 (Thm.cprop_of th')))) th');
         val (cl, cr) = Thm.dest_comb (Thm.cprop_of thf);
         val lth = Thm.symmetric (Thm.beta_conversion true (Thm.dest_arg cl));
         val rth = Thm.beta_conversion true cr;
-      in Thm.transitive (Thm.transitive lth thf) rth end
+      in shared_transitive (shared_transitive lth thf) rth end
   end;
 
 end;
@@ -2185,10 +2204,10 @@ fun elim_conv ctxt vs ct =
    A' = A *)
 fun ground_eval_conv ctxt ct =
   (case Thm.term_of ct of
-    \<^Const_>\<open>Not for _\<close> => Conv.arg_conv (ground_eval_conv ctxt) ct
+    \<^Const_>\<open>Not for _\<close> => shared_arg_conv (ground_eval_conv ctxt) ct
   | t =>
       if is_intrel t andalso not (Term.exists_subterm is_Free t) then
-        (Conv.binop_conv (lint_conv []) then_conv ground_atom_conv ctxt) ct
+        (shared_binop_conv (lint_conv []) then_conv ground_atom_conv ctxt) ct
       else
         Thm.reflexive ct);
 
@@ -2349,17 +2368,8 @@ val bool_idem_conv = bool_conv then_conv idem_conv;
    at the top; constant time apart from cv, whereas then_conv would compare both sides of the
    theorem for the operands, up to their first difference *)
 fun simp_binop_conv cv ct =
-  let
-    val th = shared_binop_conv cv ct;
-    val th' = bool_idem_conv (Thm.rhs_of th);
-  in
-    if is_shared th then
-      th'
-    else if is_shared th' then
-      th
-    else
-      Thm.transitive th th'
-  end;
+  let val th = shared_binop_conv cv ct
+  in shared_transitive th (bool_idem_conv (Thm.rhs_of th)) end;
 
 (* A == A' for a formula A without quantifiers: A' is A with True and False, idempotence and
    complement simplified bottom-up *)
@@ -2378,12 +2388,12 @@ fun not_nnf_conv ct =
       let
         val (cA, cB) = Thm.dest_binop (Thm.dest_arg ct);
         val th = \<^instantiate>\<open>A = cA and B = cB in lemma \<open>\<not> (A \<and> B) \<equiv> \<not> A \<or> \<not> B\<close> by simp\<close>;
-      in Thm.transitive th (simp_binop_conv not_nnf_conv (Thm.rhs_of th)) end
+      in shared_transitive th (simp_binop_conv not_nnf_conv (Thm.rhs_of th)) end
   | \<^Const_>\<open>Not for \<^Const_>\<open>HOL.disj for _ _\<close>\<close> =>
       let
         val (cA, cB) = Thm.dest_binop (Thm.dest_arg ct);
         val th = \<^instantiate>\<open>A = cA and B = cB in lemma \<open>\<not> (A \<or> B) \<equiv> \<not> A \<and> \<not> B\<close> by simp\<close>;
-      in Thm.transitive th (simp_binop_conv not_nnf_conv (Thm.rhs_of th)) end
+      in shared_transitive th (simp_binop_conv not_nnf_conv (Thm.rhs_of th)) end
   | \<^Const_>\<open>Not for \<^Const_>\<open>Not for _\<close>\<close> =>
       \<^instantiate>\<open>A = \<open>Thm.dest_arg (Thm.dest_arg ct)\<close> in lemma \<open>\<not> \<not> A \<equiv> A\<close> by simp\<close>
   | _ => bool_conv ct);
@@ -2417,7 +2427,7 @@ fun not_nnf_eq cP cC =
 fun disj_not_nnf_conv ct =
   let val (cC, cP) = Thm.dest_binop ct in
     (case not_nnf_eq cP cC of
-      SOME th => (Conv.arg1_conv (K (Thm.symmetric th)) then_conv idem_conv) ct
+      SOME th => (shared_arg1_conv (K (Thm.symmetric th)) then_conv idem_conv) ct
     | NONE => bool_idem_conv ct)
   end;
 
@@ -2426,7 +2436,7 @@ fun disj_not_nnf_conv ct =
 fun conj_not_nnf_conv ct =
   let val (cP, cC) = Thm.dest_binop ct in
     (case not_nnf_eq cP cC of
-      SOME th => (Conv.arg_conv (K (Thm.symmetric th)) then_conv idem_conv) ct
+      SOME th => (shared_arg_conv (K (Thm.symmetric th)) then_conv idem_conv) ct
     | NONE => bool_idem_conv ct)
   end;
 
@@ -2439,7 +2449,7 @@ fun nnf_conv ct =
   | \<^Const_>\<open>HOL.disj for _ _\<close> => simp_binop_conv nnf_conv ct
   | \<^Const_>\<open>HOL.implies for _ _\<close> => imp_nnf_conv ct
   | \<^Const_>\<open>HOL.eq \<^Type>\<open>bool\<close> for _ _\<close> =>
-      (Conv.binop_conv nnf_conv then_conv iff_nnf_conv) ct
+      (shared_binop_conv nnf_conv then_conv iff_nnf_conv) ct
   | \<^Const_>\<open>HOL.eq _ for t u\<close> =>
       if t aconv u then
         refl_true_conv ct
@@ -2461,12 +2471,12 @@ and neg_nnf_conv ct =
       let
         val (cA, cB) = Thm.dest_binop (Thm.dest_arg ct);
         val th = \<^instantiate>\<open>A = cA and B = cB in lemma \<open>\<not> (A \<and> B) \<equiv> \<not> A \<or> \<not> B\<close> by simp\<close>;
-      in Thm.transitive th (simp_binop_conv neg_nnf_conv (Thm.rhs_of th)) end
+      in shared_transitive th (simp_binop_conv neg_nnf_conv (Thm.rhs_of th)) end
   | \<^Const_>\<open>Not for \<^Const_>\<open>HOL.disj for _ _\<close>\<close> =>
       let
         val (cA, cB) = Thm.dest_binop (Thm.dest_arg ct);
         val th = \<^instantiate>\<open>A = cA and B = cB in lemma \<open>\<not> (A \<or> B) \<equiv> \<not> A \<and> \<not> B\<close> by simp\<close>;
-      in Thm.transitive th (simp_binop_conv neg_nnf_conv (Thm.rhs_of th)) end
+      in shared_transitive th (simp_binop_conv neg_nnf_conv (Thm.rhs_of th)) end
   | \<^Const_>\<open>Not for \<^Const_>\<open>HOL.implies for _ _\<close>\<close> =>
       let
         val (cA, cB) = Thm.dest_binop (Thm.dest_arg ct);
@@ -2476,20 +2486,20 @@ and neg_nnf_conv ct =
       in
         (case Thm.term_of (Thm.rhs_of thB) of
           \<^Const_>\<open>False\<close> =>
-            Thm.transitive th ((Conv.arg_conv (K thB) then_conv bool_conv) (Thm.rhs_of th))
+            shared_transitive th ((shared_arg_conv (K thB) then_conv bool_conv) (Thm.rhs_of th))
         | _ =>
             let
               val th' =
-                Thm.transitive th
-                  (Conv.combination_conv (Conv.arg_conv nnf_conv) (K thB) (Thm.rhs_of th));
-            in Thm.transitive th' (conj_not_nnf_conv (Thm.rhs_of th')) end)
+                shared_transitive th
+                  (Conv.combination_conv (shared_arg_conv nnf_conv) (K thB) (Thm.rhs_of th));
+            in shared_transitive th' (conj_not_nnf_conv (Thm.rhs_of th')) end)
       end
   | \<^Const_>\<open>Not for \<^Const_>\<open>Not for _\<close>\<close> =>
       let
         val th =
           \<^instantiate>\<open>A = \<open>Thm.dest_arg (Thm.dest_arg ct)\<close> in lemma \<open>\<not> \<not> A \<equiv> A\<close> by simp\<close>;
-      in Thm.transitive th (nnf_conv (Thm.rhs_of th)) end
-  | _ => (Conv.arg_conv nnf_conv then_conv not_nnf_conv) ct)
+      in shared_transitive th (nnf_conv (Thm.rhs_of th)) end
+  | _ => (shared_arg_conv nnf_conv then_conv not_nnf_conv) ct)
 
 (* (A --> B) == C: C is the NNF of A --> B, computed without computing the NNF of A *)
 and imp_nnf_conv ct =
@@ -2499,22 +2509,22 @@ and imp_nnf_conv ct =
   in
     (case Thm.term_of (Thm.rhs_of thB) of
       \<^Const_>\<open>True\<close> =>
-        Thm.transitive (Conv.arg_conv (K thB) ct)
+        shared_transitive (shared_arg_conv (K thB) ct)
           \<^instantiate>\<open>A = cA in lemma \<open>(A \<longrightarrow> True) \<equiv> True\<close> by simp\<close>
     | _ =>
         let
           val th = \<^instantiate>\<open>A = cA and B = cB in lemma \<open>(A \<longrightarrow> B) \<equiv> \<not> A \<or> B\<close> by simp\<close>;
           val th' =
-            Thm.transitive th
-              (Conv.combination_conv (Conv.arg_conv neg_nnf_conv) (K thB) (Thm.rhs_of th));
-        in Thm.transitive th' (disj_not_nnf_conv (Thm.rhs_of th')) end)
+            shared_transitive th
+              (Conv.combination_conv (shared_arg_conv neg_nnf_conv) (K thB) (Thm.rhs_of th));
+        in shared_transitive th' (disj_not_nnf_conv (Thm.rhs_of th')) end)
   end
 
 (* (A = B) == C for propositions A and B in NNF: C is in NNF *)
 and iff_nnf_conv ct =
   let
     val (cA, cB) = Thm.dest_binop ct;
-    fun not_nnf_rhs th = Thm.transitive th (not_nnf_conv (Thm.rhs_of th));
+    fun not_nnf_rhs th = shared_transitive th (not_nnf_conv (Thm.rhs_of th));
   in
     (case Thm.term_of ct of
       \<^Const_>\<open>HOL.eq _ for \<^Const_>\<open>True\<close> _\<close> =>
@@ -2534,9 +2544,9 @@ and iff_nnf_conv ct =
               \<^instantiate>\<open>A = cA and B = cB in
                 lemma \<open>(A = B) \<equiv> (A \<and> B) \<or> (\<not> A \<and> \<not> B)\<close> by (simp only: nnf_simps)\<close>;
           in
-            Thm.transitive th
+            shared_transitive th
               ((Conv.combination_conv
-                  (Conv.arg_conv bool_idem_conv)
+                  (shared_arg_conv bool_idem_conv)
                   (simp_binop_conv not_nnf_conv)
                 then_conv bool_idem_conv)
                 (Thm.rhs_of th))
@@ -2585,7 +2595,7 @@ fun miniscope_conv ct =
           \<^instantiate>\<open>P = \<open>Thm.lambda cx cA\<close> and Q = \<open>Thm.lambda cx cB\<close> in
             lemma \<open>(\<exists>x. P x \<or> Q x) \<equiv> (\<exists>x. P x) \<or> (\<exists>x. Q x)\<close> for P Q :: \<open>int \<Rightarrow> bool\<close>
             by (simp only: ex_disj_distrib)\<close>;
-      in Thm.transitive th (Conv.binop_conv miniscope_conv (Thm.rhs_of th)) end
+      in shared_transitive th (shared_binop_conv miniscope_conv (Thm.rhs_of th)) end
   | \<^Const_>\<open>Ex \<^Type>\<open>int\<close> for \<open>Abs (_, _, \<^Const_>\<open>HOL.conj for A B\<close>)\<close>\<close> =>
       if not (Term.loose_bvar1 (A, 0)) then
         let
@@ -2593,14 +2603,14 @@ fun miniscope_conv ct =
           val th =
             \<^instantiate>\<open>A = cA and Q = \<open>Thm.lambda cx cB\<close> in
               lemma \<open>(\<exists>x. A \<and> Q x) \<equiv> A \<and> (\<exists>x. Q x)\<close> for Q :: \<open>int \<Rightarrow> bool\<close> by simp\<close>;
-        in Thm.transitive th (Conv.arg_conv miniscope_conv (Thm.rhs_of th)) end
+        in shared_transitive th (shared_arg_conv miniscope_conv (Thm.rhs_of th)) end
       else if not (Term.loose_bvar1 (B, 0)) then
         let
           val (cx, cA, cB) = dest_ex_binop ct;
           val th =
             \<^instantiate>\<open>P = \<open>Thm.lambda cx cA\<close> and B = cB in
               lemma \<open>(\<exists>x. P x \<and> B) \<equiv> (\<exists>x. P x) \<and> B\<close> for P :: \<open>int \<Rightarrow> bool\<close> by simp\<close>;
-        in Thm.transitive th (Conv.arg1_conv miniscope_conv (Thm.rhs_of th)) end
+        in shared_transitive th (shared_arg1_conv miniscope_conv (Thm.rhs_of th)) end
       else
         Thm.reflexive ct
   | \<^Const_>\<open>Ex \<^Type>\<open>int\<close> for \<open>Abs (_, _, P)\<close>\<close> =>
@@ -2620,7 +2630,7 @@ end;
    body Q contains x and is neither a disjunction nor a conjunction with an operand without x: the
    disjuncts are eliminated separately *)
 fun simpex_conv ctxt =
-  Conv.arg_conv (Conv.abs_conv (K bool_simp_conv) ctxt) then_conv miniscope_conv;
+  shared_arg_conv (Conv.abs_conv (K bool_simp_conv) ctxt) then_conv miniscope_conv;
 
 val conv_ss =
   HOL_basic_ss
@@ -2975,7 +2985,7 @@ fun core_conv ctxt p =
   if Config.get ctxt quick_and_dirty then
     oracle (ctxt, Envir.beta_norm (Envir.eta_long [] (Thm.term_of (Thm.dest_arg p))))
   else
-    Conv.arg_conv (conv ctxt) p;
+    shared_arg_conv (conv ctxt) p;
 
 fun core_tac ctxt i st =
   CONVERSION (core_conv ctxt) i st
