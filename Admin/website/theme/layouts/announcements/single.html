@@ -1,0 +1,18 @@
+{{- define "main" }}
+  <header id="announcement">
+    <a href="{{ .Parent.RelPermalink }}">
+      <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+        <path d="M10 5.5 5.5 10 10 14.5" fill="none" stroke="currentColor" stroke-linecap="round"/>
+      </svg>
+      {{ .Parent.Title }}
+    </a>
+    <h1>{{ .Title }}</h1>
+    <p>
+      by {{ .Params.author }}
+      <time datetime="{{ .Date.Format "2006-01-02" }}">{{ .Date.Format "January 2, 2006" }}</time>
+    </p>
+  </header>
+  <main>
+    {{ .Content }}
+  </main>
+{{- end }}

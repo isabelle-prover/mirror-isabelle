@@ -147,6 +147,60 @@ main {
 }
 
 
+/* announcements */
+
+article {
+  position: relative;
+  padding: 1rem 1.25rem;
+  border: 1px solid var(--sidebar-color);
+  border-radius: .5rem;
+
+  h2 {
+    margin: 0;
+    font-size: 1.25rem;
+  }
+
+  h2 a, h2 a:visited, h2 a:hover, h2 a:focus-visible {
+    color: inherit;
+    outline-color: transparent;
+    background-color: transparent;
+  }
+
+  h2 a::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+  }
+
+  &:hover, &:focus-within {
+    background-color: #F5F5FB;
+    border-color: var(--link-color);
+  }
+
+  time {
+    color: #555;
+    font-size: .9rem;
+  }
+
+  p { margin: .75rem 0 0; }
+}
+
+article + article { margin-top: 1rem; }
+
+#announcement {
+  p {
+    display: flex;
+    align-items: baseline;
+    gap: 1rem;
+  }
+
+  time {
+    margin-left: auto;
+    white-space: nowrap;
+  }
+}
+
+
 /* navbar */
 
 #logo { margin-inline: auto; }

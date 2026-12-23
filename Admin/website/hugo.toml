@@ -6,6 +6,6 @@ relativeURLs = true
 [outputs]
 home = [ "html" ]
 page = [ "html" ]
-section = []
+section = [ "html" ]
 taxonomy = []
 term = []
