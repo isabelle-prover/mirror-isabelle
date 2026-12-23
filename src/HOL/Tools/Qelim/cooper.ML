@@ -1997,26 +1997,33 @@ fun true_elim th =
 fun cooper_conv ctxt vs ct =
   let
     val (x, p) = Thm.dest_abs_global (Thm.dest_arg ct);
-    val ins = insert (op aconvc);
+    (* cts with ct in front unless it is in cts already; seen: the terms of cts *)
+    fun add_new ct (seen, cts) =
+      let val t = Thm.term_of ct in
+        if Termset.member seen t then
+          (seen, cts)
+        else
+          (Termset.insert t seen, ct :: cts)
+      end;
     (* the B set, the A set and the divisors *)
     fun h t (bacc, aacc, dacc) =
       (case whatis x t of
         And (p, q) => h q (h p (bacc, aacc, dacc))
       | Or (p, q) => h q (h p (bacc, aacc, dacc))
-      | Eq t => (ins (minus1 t) bacc, ins (plus1 t) aacc, dacc)
-      | NEq t => (ins t bacc, ins t aacc, dacc)
-      | Lt t => (bacc, ins t aacc, dacc)
-      | Le t => (bacc, ins (plus1 t) aacc, dacc)
-      | Gt t => (ins t bacc, aacc, dacc)
-      | Ge t => (ins (minus1 t) bacc, aacc, dacc)
-      | Dvd (d, _) => (bacc, aacc, insert (op =) (dest_number (Thm.term_of d)) dacc)
-      | NDvd (d, _) => (bacc, aacc, insert (op =) (dest_number (Thm.term_of d)) dacc)
+      | Eq t => (add_new (minus1 t) bacc, add_new (plus1 t) aacc, dacc)
+      | NEq t => (add_new t bacc, add_new t aacc, dacc)
+      | Lt t => (bacc, add_new t aacc, dacc)
+      | Le t => (bacc, add_new (plus1 t) aacc, dacc)
+      | Gt t => (add_new t bacc, aacc, dacc)
+      | Ge t => (add_new (minus1 t) bacc, aacc, dacc)
+      | Dvd (d, _) => (bacc, aacc, Intset.insert (dest_number (Thm.term_of d)) dacc)
+      | NDvd (d, _) => (bacc, aacc, Intset.insert (dest_number (Thm.term_of d)) dacc)
       | Nox => (bacc, aacc, dacc));
-    val (b0, a0, ds) = h p ([], [], []);
-    val cd = mk_int_number (Integer.lcms ds);
+    val ((_, b0), (_, a0), ds) = h p ((Termset.empty, []), (Termset.empty, []), Intset.empty);
+    val cd = mk_int_number (Integer.lcms (Intset.dest ds));
     fun add_divprop k =
       Inttab.update (k, true_elim (int_dvd_conv (mk_int_number k) cd));
-    val dvd_tab = fold add_divprop ds Inttab.empty;
+    val dvd_tab = Intset.fold add_divprop ds Inttab.empty;
     fun dvd ct =
       (case Inttab.lookup dvd_tab (dest_number (Thm.term_of ct)) of
         SOME th => th
@@ -2036,17 +2043,7 @@ fun cooper_conv ctxt vs ct =
         a0;
     val sths = map (lint_conv vs) s0;
     (* the distinct right-hand sides of the equations, in reverse order of first occurrence *)
-    fun add_rhs eq (seen, cts) =
-      let
-        val cs = Thm.rhs_of eq;
-        val s = Thm.term_of cs;
-      in
-        if Termset.member seen s then
-          (seen, cts)
-        else
-          (Termset.insert s seen, cs :: cts)
-      end;
-    val (_, rev_csl) = fold add_rhs sths (Termset.empty, []);
+    val (_, rev_csl) = fold (add_new o Thm.rhs_of) sths (Termset.empty, []);
     val S = fold (Thm.apply insert_tm #> Thm.apply) rev_csl emptyIS;
     (* tab extended with the proofs of y \<in> S for the elements y of S'; th: S' \<subseteq> S *)
     fun add_members cS' th tab =
