@@ -420,29 +420,29 @@ text \<open>
 lemma minf_pointwise:
   fixes x z z' t :: int
   shows
-    "(x < z \<Longrightarrow> P = P') \<Longrightarrow> (x < z' \<Longrightarrow> Q = Q') \<Longrightarrow> x < min z z' \<Longrightarrow> (P \<and> Q) = (P' \<and> Q')"
-    "(x < z \<Longrightarrow> P = P') \<Longrightarrow> (x < z' \<Longrightarrow> Q = Q') \<Longrightarrow> x < min z z' \<Longrightarrow> (P \<or> Q) = (P' \<or> Q')"
-    "x < t \<Longrightarrow> (x = t) = False"
-    "x < t \<Longrightarrow> (x \<noteq> t) = True"
-    "x < t \<Longrightarrow> (x < t) = True"
-    "x < t \<Longrightarrow> (x \<le> t) = True"
-    "x < t \<Longrightarrow> (x > t) = False"
-    "x < t \<Longrightarrow> (x \<ge> t) = False"
-    "x < 0 \<Longrightarrow> P = P"
+    "(x < z \<Longrightarrow> P \<equiv> P') \<Longrightarrow> (x < z' \<Longrightarrow> Q \<equiv> Q') \<Longrightarrow> x < min z z' \<Longrightarrow> (P \<and> Q) \<equiv> (P' \<and> Q')"
+    "(x < z \<Longrightarrow> P \<equiv> P') \<Longrightarrow> (x < z' \<Longrightarrow> Q \<equiv> Q') \<Longrightarrow> x < min z z' \<Longrightarrow> (P \<or> Q) \<equiv> (P' \<or> Q')"
+    "x < t \<Longrightarrow> (x = t) \<equiv> False"
+    "x < t \<Longrightarrow> (x \<noteq> t) \<equiv> True"
+    "x < t \<Longrightarrow> (x < t) \<equiv> True"
+    "x < t \<Longrightarrow> (x \<le> t) \<equiv> True"
+    "x < t \<Longrightarrow> (x > t) \<equiv> False"
+    "x < t \<Longrightarrow> (x \<ge> t) \<equiv> False"
+    "x < 0 \<Longrightarrow> P \<equiv> P"
   by simp_all
 
 lemma pinf_pointwise:
   fixes x z z' t :: int
   shows
-    "(z < x \<Longrightarrow> P = P') \<Longrightarrow> (z' < x \<Longrightarrow> Q = Q') \<Longrightarrow> max z z' < x \<Longrightarrow> (P \<and> Q) = (P' \<and> Q')"
-    "(z < x \<Longrightarrow> P = P') \<Longrightarrow> (z' < x \<Longrightarrow> Q = Q') \<Longrightarrow> max z z' < x \<Longrightarrow> (P \<or> Q) = (P' \<or> Q')"
-    "t < x \<Longrightarrow> (x = t) = False"
-    "t < x \<Longrightarrow> (x \<noteq> t) = True"
-    "t < x \<Longrightarrow> (x < t) = False"
-    "t < x \<Longrightarrow> (x \<le> t) = False"
-    "t < x \<Longrightarrow> (x > t) = True"
-    "t < x \<Longrightarrow> (x \<ge> t) = True"
-    "0 < x \<Longrightarrow> P = P"
+    "(z < x \<Longrightarrow> P \<equiv> P') \<Longrightarrow> (z' < x \<Longrightarrow> Q \<equiv> Q') \<Longrightarrow> max z z' < x \<Longrightarrow> (P \<and> Q) \<equiv> (P' \<and> Q')"
+    "(z < x \<Longrightarrow> P \<equiv> P') \<Longrightarrow> (z' < x \<Longrightarrow> Q \<equiv> Q') \<Longrightarrow> max z z' < x \<Longrightarrow> (P \<or> Q) \<equiv> (P' \<or> Q')"
+    "t < x \<Longrightarrow> (x = t) \<equiv> False"
+    "t < x \<Longrightarrow> (x \<noteq> t) \<equiv> True"
+    "t < x \<Longrightarrow> (x < t) \<equiv> False"
+    "t < x \<Longrightarrow> (x \<le> t) \<equiv> False"
+    "t < x \<Longrightarrow> (x > t) \<equiv> True"
+    "t < x \<Longrightarrow> (x \<ge> t) \<equiv> True"
+    "0 < x \<Longrightarrow> P \<equiv> P"
   by simp_all
 
 lemma bset_pointwise:
@@ -528,24 +528,24 @@ qed
 
 lemma cpmi_pointwise:
   fixes D z :: int
-  assumes D: "0 < D" and inf: "\<And>x. x < z \<Longrightarrow> P x = P' x"
+  assumes D: "0 < D" and inf: "\<And>x. x < z \<Longrightarrow> P x \<equiv> P' x"
     and set: "\<And>x. \<forall>j\<in>{1..D}. \<forall>b\<in>S. x \<noteq> b + j \<Longrightarrow> P x \<longrightarrow> P (x - D)"
     and period: "\<And>x. P' x \<equiv> P' (x - D)"
   shows "\<exists>x. P x \<equiv> (\<exists>j\<in>{1..D}. P' j) \<or> (\<exists>j\<in>{1..D}. \<exists>b\<in>S. P (b + j))"
 proof (rule eq_reflection, rule cpmi [OF D])
-  show "\<exists>z. \<forall>x<z. P x = P' x" using inf by blast
+  show "\<exists>z. \<forall>x<z. P x = P' x" using inf [THEN meta_eq_to_obj_eq] by blast
   show "\<forall>x. (\<forall>j\<in>{1..D}. \<forall>b\<in>S. x \<noteq> b + j) \<longrightarrow> P x \<longrightarrow> P (x - D)" using set by blast
   show "\<forall>x k. P' x = P' (x - k * D)" by (rule periodic_step) (simp add: period [symmetric])
 qed
 
 lemma cppi_pointwise:
   fixes D z :: int
-  assumes D: "0 < D" and inf: "\<And>x. z < x \<Longrightarrow> P x = P' x"
+  assumes D: "0 < D" and inf: "\<And>x. z < x \<Longrightarrow> P x \<equiv> P' x"
     and set: "\<And>x. \<forall>j\<in>{1..D}. \<forall>b\<in>S. x \<noteq> b - j \<Longrightarrow> P x \<longrightarrow> P (x + D)"
     and period: "\<And>x. P' x \<equiv> P' (x + D)"
   shows "\<exists>x. P x \<equiv> (\<exists>j\<in>{1..D}. P' j) \<or> (\<exists>j\<in>{1..D}. \<exists>b\<in>S. P (b - j))"
 proof (rule eq_reflection, rule cppi [OF D])
-  show "\<exists>z. \<forall>x>z. P x = P' x" using inf by blast
+  show "\<exists>z. \<forall>x>z. P x = P' x" using inf [THEN meta_eq_to_obj_eq] by blast
   show "\<forall>x. (\<forall>j\<in>{1..D}. \<forall>b\<in>S. x \<noteq> b - j) \<longrightarrow> P x \<longrightarrow> P (x + D)" using set by blast
   have "P' (x - D) = P' x" for x using period [of "x - D"] by simp
   then show "\<forall>x k. P' x = P' (x - k * D)" by (intro periodic_step) simp

@@ -722,11 +722,15 @@ fun plus1 ct = Thm.apply (Thm.apply \<^cterm>\<open>(+) :: int \<Rightarrow> _\<
    traversing the subformulas at every connective, which would take quadratic time.
 
    With s = x - D for the -infinity version and s = x + D for the +infinity version:
-     inf: x < z ==> p = p'  (or z < x ==> p = p')
+     inf: x < z ==> p == p'  (or z < x ==> p == p')
      set: p --> p[s/x]  (under the hypothesis that x is not covered by the A or B set)
      period: p' == p'[s/x] *)
 
 type pointwise = {z: cterm, inf: thm, set: thm, period: thm};
+
+(* Periodic period: p is the same at infinity, i.e. p' = p, such that the other proofs are only
+   needed where p is combined with a formula that is not *)
+datatype proofs = Periodic of thm | Pointwise of pointwise;
 
 local
 
@@ -757,44 +761,68 @@ val set_conj = @{lemma "(P \<longrightarrow> P') \<Longrightarrow> (Q \<longrigh
 val set_disj = @{lemma "(P \<longrightarrow> P') \<Longrightarrow> (Q \<longrightarrow> Q') \<Longrightarrow> P \<or> Q \<longrightarrow> P' \<or> Q'" by blast};
 val set_period = @{lemma "(P \<equiv> P') \<Longrightarrow> P \<longrightarrow> P'" by simp};
 
-fun junct x bound_tm junct_tm inf_rule set_rule (p, pw: pointwise) (q, pw': pointwise) : pointwise =
-  let
-    val rhs = Thm.dest_arg o Thm.dest_arg;
-    val rhs_inf = rhs o #2 o Thm.dest_implies o Thm.cprop_of;
-    val rhs_set = rhs o Thm.cprop_of;
-  in
-   {z = Thm.mk_binop bound_tm (#z pw) (#z pw'),
-    inf =
-      FWD (inst [(x_var, x), (z_var, #z pw), (z'_var, #z pw'), (P_var, p), (Q_var, q),
-          (P'_var, rhs_inf (#inf pw)), (Q'_var, rhs_inf (#inf pw'))] inf_rule)
-        [#inf pw, #inf pw'],
-    set =
-      FWD (inst [(P_var, p), (Q_var, q), (P'_var, rhs_set (#set pw)), (Q'_var, rhs_set (#set pw'))]
-          set_rule)
-        [#set pw, #set pw'],
-    period = Drule.binop_cong_rule junct_tm (#period pw) (#period pw')}
+val rhs_inf = Thm.dest_arg o #2 o Thm.dest_implies o Thm.cprop_of;
+
+(* C ==> f th for th: C ==> A == B *)
+fun map_concl f th =
+  let val C = #1 (Thm.dest_implies (Thm.cprop_of th)) in
+    Thm.implies_intr C (f (Thm.implies_elim th (Thm.assume C)))
   end;
 
-(* atoms that are the same at infinity *)
-fun periodic x inf_rule ct th : pointwise =
- {z = zero_tm,
-  inf = inst [(x_var, x), (P_var, ct)] inf_rule,
-  set = Thm.implies_elim (inst [(P_var, ct), (P'_var, Thm.rhs_of th)] set_period) th,
-  period = th};
+(* the inf proof for a connective whose operands both differ at infinity *)
+fun junct_inf x rule (p, pw: pointwise) (q, pw': pointwise) =
+  FWD (inst [(x_var, x), (z_var, #z pw), (z'_var, #z pw'), (P_var, p), (Q_var, q),
+      (P'_var, rhs_inf (#inf pw)), (Q'_var, rhs_inf (#inf pw'))] rule)
+    [#inf pw, #inf pw'];
+
+fun junct_set rule (p, th) (q, th') =
+  let val rhs_set = Thm.dest_arg o Thm.dest_arg o Thm.cprop_of in
+    FWD (inst [(P_var, p), (Q_var, q), (P'_var, rhs_set th), (Q'_var, rhs_set th')] rule)
+      [th, th']
+  end;
+
+fun set_of ct (Periodic th) =
+      Thm.implies_elim (inst [(P_var, ct), (P'_var, Thm.rhs_of th)] set_period) th
+  | set_of _ (Pointwise pw) = #set pw;
+
+fun period_of (Periodic th) = th
+  | period_of (Pointwise pw) = #period pw;
 
 fun pointwise bound_tm atom inf_conj inf_disj inf_P period_dvd x D dvd ct =
   let
     fun dvd_period (d, t) =
       Thm.implies_elim (inst [(x_var, x), (D_var, D), (d_var, d), (t_var, t)] period_dvd) (dvd d);
-    fun pw ct =
+    fun combine junct_tm inf_rule set_rule (p, prfs) (q, prfs') =
+      let
+        val period = Drule.binop_cong_rule junct_tm (period_of prfs) (period_of prfs');
+        fun left_cong th = Drule.fun_cong_rule (Drule.arg_cong_rule junct_tm th) q;
+        fun right_cong th = Drule.arg_cong_rule (Thm.apply junct_tm p) th;
+        fun differ z inf =
+          Pointwise {z = z, inf = inf, period = period,
+            set = junct_set set_rule (p, set_of p prfs) (q, set_of q prfs')};
+        fun comb (Periodic _) (Periodic _) = Periodic period
+          | comb (Pointwise {z, inf, ...}) (Periodic _) =
+              differ z (map_concl left_cong inf)
+          | comb (Periodic _) (Pointwise {z, inf, ...}) =
+              differ z (map_concl right_cong inf)
+          | comb (Pointwise pw) (Pointwise pw') =
+              differ (Thm.mk_binop bound_tm (#z pw) (#z pw'))
+                (junct_inf x inf_rule (p, pw) (q, pw'));
+      in comb prfs prfs' end;
+    fun proofs ct =
       (case whatis x ct of
-        And (p, q) => junct x bound_tm conj_tm inf_conj set_conj (p, pw p) (q, pw q)
-      | Or (p, q) => junct x bound_tm disj_tm inf_disj set_disj (p, pw p) (q, pw q)
-      | Dvd dt => periodic x inf_P ct (dvd_period dt)
-      | NDvd dt => periodic x inf_P ct (Drule.arg_cong_rule not_tm (dvd_period dt))
-      | Nox => periodic x inf_P ct (Thm.reflexive ct)
-      | fm => atom fm);
-  in pw ct end;
+        And (p, q) => combine conj_tm inf_conj set_conj (p, proofs p) (q, proofs q)
+      | Or (p, q) => combine disj_tm inf_disj set_disj (p, proofs p) (q, proofs q)
+      | Dvd dt => Periodic (dvd_period dt)
+      | NDvd dt => Periodic (Drule.arg_cong_rule not_tm (dvd_period dt))
+      | Nox => Periodic (Thm.reflexive ct)
+      | fm => Pointwise (atom fm));
+  in
+    (case proofs ct of
+      prfs as Periodic th =>
+       {z = zero_tm, inf = inst [(x_var, x), (P_var, ct)] inf_P, set = set_of ct prfs, period = th}
+    | Pointwise pw => pw)
+  end;
 
 fun atom x t inf_rule set period : pointwise =
  {z = t, inf = inst [(x_var, x), (t_var, t)] inf_rule, set = set, period = period};
@@ -807,7 +835,7 @@ fun set_atom (x, D, S) th t prems =
 (* ct is EX x. p, where p is given by its abstraction P; hyp is the hypothesis for the set *)
 fun cooper_thm rule hyp (x, p) D S dp ({z, inf, set, period}: pointwise) =
   let
-    val p' = Thm.dest_arg (Thm.dest_arg (#2 (Thm.dest_implies (Thm.cprop_of inf))));
+    val p' = rhs_inf inf;
     fun int_pred_var a = ((a, 0), \<^typ>\<open>int \<Rightarrow> bool\<close>);
   in
     FWD
