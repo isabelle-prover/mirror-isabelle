@@ -188,6 +188,29 @@ fun ground_atom_conv ctxt ct =
    equivalent to g dvd k; likewise 0 = t == False and c * x = t == False for the equations in the
    normal form of lin, e.g. 0 = 2 * x + 1, with the gcd g of c and the coefficients of t *)
 
+(* th: g dvd t0 == g dvd t for a linear term t in normal form; extended by dropping the leading
+   summands of t whose coefficients are multiples of g; tail-recursive *)
+fun drop_multiples cg th =
+  let val ct = Thm.dest_arg (Thm.rhs_of th) in
+    (case Thm.term_of ct of
+      \<^Const_>\<open>plus _ for \<^Const_>\<open>times _ for c _\<close> _\<close> =>
+        if dest_number c mod dest_number (Thm.term_of cg) = 0 then
+          let
+            val (ccx, cr) = Thm.dest_binop ct;
+            val (cc, cx) = Thm.dest_binop ccx;
+            val th' =
+              Thm.implies_elim
+                \<^instantiate>\<open>g = cg and c = cc and x = cx and r = cr in
+                  lemma \<open>(g dvd c) \<equiv> True \<Longrightarrow> (g dvd c * x + r) \<equiv> (g dvd r)\<close>
+                    for g c x r :: int
+                  by (unfold atomize_eq) (simp add: dvd_add_right_iff dvd_mult2)\<close>
+                (int_dvd_conv cg cc);
+          in drop_multiples cg (Thm.transitive th th') end
+        else
+          th
+    | _ => th)
+  end;
+
 local
 
 (* the gcd of g and the coefficients of a linear term in normal form, and its constant *)
@@ -195,25 +218,10 @@ fun coeff_gcd g \<^Const_>\<open>plus _ for \<^Const_>\<open>times _ for c _\<cl
       if is_normal_number c then coeff_gcd (Integer.gcd g (dest_number c)) r else NONE
   | coeff_gcd g k = if is_normal_number k then SOME (g, dest_number k) else NONE;
 
-(* th: g dvd t0 == g dvd t, where g divides the coefficients of t0 before t; extended to
-   g dvd t0 == False, since g does not divide the constant; tail-recursive *)
-fun dvd_constant cg th =
-  let val ct = Thm.dest_arg (Thm.rhs_of th) in
-    (case Thm.term_of ct of
-      \<^Const_>\<open>plus _ for _ _\<close> =>
-        let
-          val (ccx, cr) = Thm.dest_binop ct;
-          val (cc, cx) = Thm.dest_binop ccx;
-          val th' =
-            Thm.implies_elim
-              \<^instantiate>\<open>g = cg and c = cc and x = cx and r = cr in
-                lemma \<open>(g dvd c) \<equiv> True \<Longrightarrow> (g dvd c * x + r) \<equiv> (g dvd r)\<close>
-                  for g c x r :: int
-                by (unfold atomize_eq) (simp add: dvd_add_right_iff dvd_mult2)\<close>
-              (int_dvd_conv cg cc);
-        in dvd_constant cg (Thm.transitive th th') end
-    | _ => Thm.transitive th (int_dvd_conv cg ct))
-  end;
+(* A == False for A = (g dvd t), where g divides the coefficients of t, but not its constant *)
+fun dvd_constant cg cA =
+  let val th = drop_multiples cg (Thm.reflexive cA)
+  in Thm.transitive th (int_dvd_conv cg (Thm.dest_arg (Thm.rhs_of th))) end;
 
 in
 
@@ -237,7 +245,7 @@ fun gcd_false ct =
                           for g d t :: int
                         by (unfold atomize_eq) (auto dest: dvd_trans)\<close>
                       (int_dvd_conv cg cd))
-                    (dvd_constant cg (Thm.reflexive cgt)))
+                    (dvd_constant cg cgt))
               end
             else
               NONE
@@ -258,7 +266,7 @@ fun gcd_false ct =
                   \<^instantiate>\<open>g = cg and t = ct' in
                     lemma \<open>(g dvd t) \<equiv> False \<Longrightarrow> (0 = t) \<equiv> False\<close> for g t :: int
                     by (unfold atomize_eq) auto\<close>
-                  (dvd_constant cg (Thm.reflexive cgt)))
+                  (dvd_constant cg cgt))
             end
           else
             NONE
@@ -282,7 +290,7 @@ fun gcd_false ct =
                           for g c x t :: int
                         by (unfold atomize_eq) (auto dest: dvd_mult2)\<close>
                       (int_dvd_conv cg cc))
-                    (dvd_constant cg (Thm.reflexive cgt)))
+                    (dvd_constant cg cgt))
               end
             else
               NONE
@@ -434,48 +442,108 @@ fun bex_false ct =
       lemma \<open>Bex S (\<lambda>_. False) \<equiv> False\<close> for S :: \<open>int set\<close> by simp\<close>
   end;
 
-(* SOME (m, (d, stride), th) for P = (%x. d dvd 1 * x + k & Q x) with numerals d > 1 and k, where m
-   is the least number with i <= m and d dvd m + k; NONE for other P:
-     stride: P <= (%x. 0 < d & d dvd x - m)
+local
+
+(* SOME (g, c, k) for a linear term t + (c * x + k) in normal form, where x is the bound variable,
+   c is 1 or - 1 and k is a numeral: g is the gcd of g0 and the coefficients of t *)
+fun bound_tail g0 \<^Const_>\<open>plus _ for \<^Const_>\<open>times _ for c \<open>Bound 0\<close>\<close> k\<close> =
+      if is_normal_number k then
+        (case c of
+          \<^Const_>\<open>one_class.one _\<close> => SOME (g0, 1, dest_number k)
+        | \<^Const_>\<open>uminus _ for \<^Const_>\<open>one_class.one _\<close>\<close> => SOME (g0, ~1, dest_number k)
+        | _ => NONE)
+      else
+        NONE
+  | bound_tail g0 \<^Const_>\<open>plus _ for \<^Const_>\<open>times _ for c _\<close> r\<close> =
+      if is_normal_number c then bound_tail (Integer.gcd g0 (dest_number c)) r else NONE
+  | bound_tail _ _ = NONE;
+
+(* P <= (%x. g dvd c * x + k) for P = (%x. d dvd t + (c * x + k) & Q x), where g > 1 divides d and
+   the coefficients of t, and c is 1 or - 1 *)
+fun weaken_dvd cg cP =
+  let
+    val (cx, cbody) = Thm.dest_abs_global cP;
+    val (cdvd, cq) = Thm.dest_binop cbody;
+    val (cd, ct) = Thm.dest_binop cdvd;
+    val cgt = \<^instantiate>\<open>g = cg and t = ct in cterm \<open>g dvd t\<close> for g t :: int\<close>;
+    val drop = drop_multiples cg (Thm.reflexive cgt);
+    val cT = Thm.lambda cx ct;
+    val cU = Thm.lambda cx (Thm.dest_arg (Thm.rhs_of drop));
+    val cQ = Thm.lambda cx cq;
+  in
+    FWD
+      \<^instantiate>\<open>P = cP and Q = cQ and d = cd and g = cg and t = cT and u = cU in
+        lemma \<open>P \<equiv> (\<lambda>x::int. d dvd t x \<and> Q x) \<Longrightarrow> (g dvd d) \<equiv> True \<Longrightarrow>
+          (\<And>x. (g dvd t x) \<equiv> (g dvd u x)) \<Longrightarrow> P \<le> (\<lambda>x. g dvd u x)\<close> for d g :: int
+          by (rule stride_weaken)\<close>
+      [Thm.reflexive cP, int_dvd_conv cg cd, Thm.forall_intr cx drop]
+  end;
+
+in
+
+(* SOME (m, (g, stride), th) for P = (%x. d dvd t + (c * x + k) & Q x) with numerals d > 1 and k,
+   where c is 1 or - 1, the gcd g of d and the coefficients of t is greater than 1, and m is the
+   least number with i <= m and g dvd c * m + k; NONE for other P:
+     stride: P <= (%x. 0 < g & g dvd x - m)
      th: Bex {i..j} P == False \/ Bex {m..j} P *)
 fun start_stride ci cj cP =
   (case Thm.term_of cP of
-    Abs (_, _, \<^Const_>\<open>HOL.conj for \<^Const_>\<open>dvd _ for d
-        \<^Const_>\<open>plus _ for \<^Const_>\<open>times _ for \<^Const_>\<open>one_class.one _\<close> \<open>Bound 0\<close>\<close> k\<close>\<close> _\<close>) =>
-      if is_normal_number d andalso is_normal_number k andalso dest_number d > 1 then
-        let
-          val (cx, cbody) = Thm.dest_abs_global cP;
-          val (cdvd, cq) = Thm.dest_binop cbody;
-          val (cd, cxk) = Thm.dest_binop cdvd;
-          val ck = Thm.dest_arg cxk;
-          val cQ = Thm.lambda cx cq;
-          val i = dest_number (Thm.term_of ci);
-          val cw = mk_int_number (~ (i + dest_number k) mod dest_number d);
-          val i_plus_w = int_plus_conv ci cw;
-          val cm = Thm.rhs_of i_plus_w;
-          val m_plus_k = int_plus_conv cm ck;
-          val cs = Thm.rhs_of m_plus_k;
-          val w_nonneg = int_le_conv \<^cterm>\<open>0 :: int\<close> cw;
-          val w_less = int_less_conv cw cd;
-          val stride =
-            FWD
-              \<^instantiate>\<open>P = cP and Q = cQ and d = cd and k = ck and m = cm and s = cs and w = cw in
-                lemma \<open>P \<equiv> (\<lambda>x. d dvd 1 * x + k \<and> Q x) \<Longrightarrow> m + k \<equiv> s \<Longrightarrow> (d dvd s) \<equiv> True \<Longrightarrow>
-                  (0 \<le> w) \<equiv> True \<Longrightarrow> (w < d) \<equiv> True \<Longrightarrow> P \<le> (\<lambda>x. 0 < d \<and> d dvd x - m)\<close>
-                    for d k m s w :: int
-                  by (rule stride_intro)\<close>
-              [Thm.reflexive cP, m_plus_k, int_dvd_conv cd cs, w_nonneg, w_less];
-          val th =
-            FWD
-              \<^instantiate>\<open>P = cP and d = cd and i = ci and j = cj and m = cm and w = cw in
-                lemma \<open>P \<le> (\<lambda>x. 0 < d \<and> d dvd x - m) \<Longrightarrow> i + w \<equiv> m \<Longrightarrow> (0 \<le> w) \<equiv> True \<Longrightarrow>
-                  (w < d) \<equiv> True \<Longrightarrow> Bex {i..j} P \<equiv> False \<or> Bex {m..j} P\<close> for d i j m w :: int
-                  by (rule stride_start)\<close>
-              [stride, i_plus_w, w_nonneg, w_less];
-        in SOME (cm, (cd, stride), th) end
+    Abs (_, _, \<^Const_>\<open>HOL.conj for \<^Const_>\<open>dvd _ for d t\<close> _\<close>) =>
+      if is_normal_number d andalso dest_number d > 1 then
+        (case bound_tail (dest_number d) t of
+          SOME (g, c, k) =>
+            if g > 1 then
+              let
+                val i = dest_number (Thm.term_of ci);
+                val w = (~ c * k - i) mod g;
+                val cg = mk_int_number g;
+                val cw = mk_int_number w;
+                val ck = mk_int_number k;
+                val i_plus_w = int_plus_conv ci cw;
+                val cm = Thm.rhs_of i_plus_w;
+                val w_nonneg = int_le_conv \<^cterm>\<open>0 :: int\<close> cw;
+                val w_less = int_less_conv cw cg;
+                val weaker = weaken_dvd cg cP;
+                val stride =
+                  if c = 1 then
+                    let
+                      val m_plus_k = int_plus_conv cm ck;
+                      val cs = Thm.rhs_of m_plus_k;
+                    in
+                      FWD
+                        \<^instantiate>\<open>P = cP and g = cg and k = ck and m = cm and s = cs and w = cw in
+                          lemma \<open>P \<le> (\<lambda>x. g dvd 1 * x + k) \<Longrightarrow> m + k \<equiv> s \<Longrightarrow> (g dvd s) \<equiv> True \<Longrightarrow>
+                            (0 \<le> w) \<equiv> True \<Longrightarrow> (w < g) \<equiv> True \<Longrightarrow> P \<le> (\<lambda>x. 0 < g \<and> g dvd x - m)\<close>
+                              for g k m s w :: int
+                            by (rule stride_intro_plus)\<close>
+                        [weaker, m_plus_k, int_dvd_conv cg cs, w_nonneg, w_less]
+                    end
+                  else
+                    let val cs = mk_int_number (k - i - w) in
+                      FWD
+                        \<^instantiate>\<open>P = cP and g = cg and k = ck and m = cm and s = cs and w = cw in
+                          lemma \<open>P \<le> (\<lambda>x. g dvd - 1 * x + k) \<Longrightarrow> m + s \<equiv> k \<Longrightarrow> (g dvd s) \<equiv> True \<Longrightarrow>
+                            (0 \<le> w) \<equiv> True \<Longrightarrow> (w < g) \<equiv> True \<Longrightarrow> P \<le> (\<lambda>x. 0 < g \<and> g dvd x - m)\<close>
+                              for g k m s w :: int
+                            by (rule stride_intro_minus)\<close>
+                        [weaker, int_plus_conv cm cs, int_dvd_conv cg cs, w_nonneg, w_less]
+                    end;
+                val th =
+                  FWD
+                    \<^instantiate>\<open>P = cP and g = cg and i = ci and j = cj and m = cm and w = cw in
+                      lemma \<open>P \<le> (\<lambda>x. 0 < g \<and> g dvd x - m) \<Longrightarrow> i + w \<equiv> m \<Longrightarrow> (0 \<le> w) \<equiv> True \<Longrightarrow>
+                        (w < g) \<equiv> True \<Longrightarrow> Bex {i..j} P \<equiv> False \<or> Bex {m..j} P\<close> for g i j m w :: int
+                        by (rule stride_start)\<close>
+                    [stride, i_plus_w, w_nonneg, w_less];
+              in SOME (cm, (cg, stride), th) end
+            else
+              NONE
+        | NONE => NONE)
       else
         NONE
   | _ => NONE);
+
+end;
 
 (* (k, th, stride') for le: (i <= j) == True, where k = i + 1 without a stride, and k = i + d for
    the stride (d, th'') with th'': P <= (%x. 0 < d & d dvd x - i); stride' is the stride for k:

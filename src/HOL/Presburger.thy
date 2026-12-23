@@ -594,20 +594,49 @@ proof (rule ccontr)
   then show False using assms(3) by simp
 qed
 
-lemma stride_intro:
-  fixes d k m s w :: int
-  assumes "P \<equiv> \<lambda>x. d dvd 1 * x + k \<and> Q x" "m + k \<equiv> s" "(d dvd s) \<equiv> True"
-    "(0 \<le> w) \<equiv> True" "(w < d) \<equiv> True"
-  shows "P \<le> (\<lambda>x. 0 < d \<and> d dvd x - m)"
+lemma stride_weaken:
+  fixes d g :: int
+  assumes "P \<equiv> \<lambda>x. d dvd t x \<and> Q x" "(g dvd d) \<equiv> True" "\<And>x. (g dvd t x) \<equiv> (g dvd u x)"
+  shows "P \<le> (\<lambda>x. g dvd u x)"
+proof (intro le_funI le_boolI)
+  fix x assume "P x"
+  then have "d dvd t x" by (simp add: assms(1))
+  moreover have "g dvd d" using assms(2) by simp
+  ultimately have "g dvd t x" by (rule dvd_trans [rotated])
+  then show "g dvd u x" by (simp only: assms(3))
+qed
+
+lemma stride_intro_plus:
+  fixes g k m s w :: int
+  assumes "P \<le> (\<lambda>x. g dvd 1 * x + k)" "m + k \<equiv> s" "(g dvd s) \<equiv> True"
+    "(0 \<le> w) \<equiv> True" "(w < g) \<equiv> True"
+  shows "P \<le> (\<lambda>x. 0 < g \<and> g dvd x - m)"
 proof (intro le_funI le_boolI conjI)
-  have "0 \<le> w" "w < d" using assms(4,5) by simp_all
-  then show "0 < d" by (rule le_less_trans)
+  have "0 \<le> w" "w < g" using assms(4,5) by simp_all
+  then show "0 < g" by (rule le_less_trans)
 next
   fix x assume "P x"
-  then have "d dvd x + k" by (simp add: assms(1))
-  moreover have "d dvd m + k" using assms(2,3) by simp
-  ultimately have "d dvd (x + k) - (m + k)" by (rule dvd_diff)
-  then show "d dvd x - m" by simp
+  then have "g dvd x + k" using le_funD [OF assms(1), of x] by simp
+  moreover have "g dvd m + k" using assms(2,3) by simp
+  ultimately have "g dvd (x + k) - (m + k)" by (rule dvd_diff)
+  then show "g dvd x - m" by simp
+qed
+
+lemma stride_intro_minus:
+  fixes g k m s w :: int
+  assumes "P \<le> (\<lambda>x. g dvd - 1 * x + k)" "m + s \<equiv> k" "(g dvd s) \<equiv> True"
+    "(0 \<le> w) \<equiv> True" "(w < g) \<equiv> True"
+  shows "P \<le> (\<lambda>x. 0 < g \<and> g dvd x - m)"
+proof (intro le_funI le_boolI conjI)
+  have "0 \<le> w" "w < g" using assms(4,5) by simp_all
+  then show "0 < g" by (rule le_less_trans)
+next
+  fix x assume "P x"
+  then have "g dvd k - x" using le_funD [OF assms(1), of x] by simp
+  moreover have "g dvd s" using assms(3) by simp
+  ultimately have "g dvd s - (k - x)" by (rule dvd_diff [rotated])
+  moreover have "k = m + s" using assms(2) by simp
+  ultimately show "g dvd x - m" by simp
 qed
 
 lemma stride_start:
