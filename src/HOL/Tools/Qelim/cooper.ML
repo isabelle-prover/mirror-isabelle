@@ -21,6 +21,33 @@ struct
 
 exception COOPER of string;
 
+(* whether both sides of th: A == B are the same object; constant time, unlike Thm.is_reflexive;
+   a conversion that changes nothing should return Thm.reflexive ct, such that this is true: an
+   equal copy of A is still correct, but costs its callers an unnecessary inference *)
+fun is_shared th = pointer_eq (Logic.dest_equals (Thm.prop_of th));
+
+(* like Conv.arg_conv and Conv.binop_conv, but A == A is Thm.reflexive if cv changes nothing *)
+
+fun shared_arg_conv cv ct =
+  let val th = cv (Thm.dest_arg ct) in
+    if is_shared th then
+      Thm.reflexive ct
+    else
+      Thm.combination (Thm.reflexive (Thm.dest_fun ct)) th
+  end;
+
+fun shared_binop_conv cv ct =
+  let
+    val (cA, cB) = Thm.dest_binop ct;
+    val thA = cv cA;
+    val thB = cv cB;
+  in
+    if is_shared thA andalso is_shared thB then
+      Thm.reflexive ct
+    else
+      Thm.combination (Thm.combination (Thm.reflexive (Thm.dest_fun2 ct)) thA) thB
+  end;
+
 type entry = simpset * term list;
 
 val allowed_consts =
@@ -354,7 +381,7 @@ fun inst_conv ctxt ct =
   (case Thm.term_of ct of
     \<^Const_>\<open>HOL.conj for _ _\<close> => inst_binop_conv ctxt \<^Const>\<open>False\<close> ct
   | \<^Const_>\<open>HOL.disj for _ _\<close> => inst_binop_conv ctxt \<^Const>\<open>True\<close> ct
-  | \<^Const_>\<open>Not for _\<close> => (Conv.arg_conv (inst_conv ctxt) then_conv bool_conv) ct
+  | \<^Const_>\<open>Not for _\<close> => (shared_arg_conv (inst_conv ctxt) then_conv bool_conv) ct
   | \<^Const_>\<open>True\<close> => Thm.reflexive ct
   | \<^Const_>\<open>False\<close> => Thm.reflexive ct
   | _ => inst_atom_conv ctxt ct)
@@ -367,7 +394,7 @@ and inst_binop_conv ctxt absorb ct =
     if Thm.term_of (Thm.dest_arg1 rhs) aconv absorb then
       Thm.transitive th (bool_conv rhs)
     else
-      Thm.transitive th ((Conv.arg_conv (inst_conv ctxt) then_conv bool_conv) rhs)
+      Thm.transitive th ((shared_arg_conv (inst_conv ctxt) then_conv bool_conv) rhs)
   end;
 
 (* th: Bex B0 P == L \/ Bex B P where L (given as cL) is the disjunction of the instances of P for
@@ -508,7 +535,7 @@ and expand_conv ctxt norm ct =
       else Conv.all_conv ct
   | \<^Const_>\<open>HOL.conj for _ _\<close> => expand_binop_conv ctxt norm \<^Const>\<open>False\<close> ct
   | \<^Const_>\<open>HOL.disj for _ _\<close> => expand_binop_conv ctxt norm \<^Const>\<open>True\<close> ct
-  | \<^Const_>\<open>Not for _\<close> => (Conv.arg_conv (expand_conv ctxt norm) then_conv bool_conv) ct
+  | \<^Const_>\<open>Not for _\<close> => (shared_arg_conv (expand_conv ctxt norm) then_conv bool_conv) ct
   | _ $ _ =>
       (case norm of
         SOME _ => Conv.all_conv ct
@@ -527,7 +554,7 @@ and expand_binop_conv ctxt norm absorb ct =
     if Thm.term_of (Thm.dest_arg1 rhs) aconv absorb then
       Thm.transitive th (bool_conv rhs)
     else
-      Thm.transitive th ((Conv.arg_conv (expand_conv ctxt norm) then_conv bool_conv) rhs)
+      Thm.transitive th ((shared_arg_conv (expand_conv ctxt norm) then_conv bool_conv) rhs)
   end
 
 and expand_bex ctxt inst ct =
@@ -630,8 +657,8 @@ fun literals_conv cv =
   let
     fun conv ct =
       (case Thm.term_of ct of
-        \<^Const_>\<open>HOL.conj for _ _\<close> => Conv.binop_conv conv ct
-      | \<^Const_>\<open>HOL.disj for _ _\<close> => Conv.binop_conv conv ct
+        \<^Const_>\<open>HOL.conj for _ _\<close> => shared_binop_conv conv ct
+      | \<^Const_>\<open>HOL.disj for _ _\<close> => shared_binop_conv conv ct
       | _ => cv ct);
   in conv end;
 
@@ -1900,9 +1927,9 @@ fun unify q =
             Thm.reflexive t;
       in
         (case Thm.term_of t of
-          \<^Const_>\<open>HOL.conj for _ _\<close> => Conv.binop_conv unit_conv t
-        | \<^Const_>\<open>HOL.disj for _ _\<close> => Conv.binop_conv unit_conv t
-        | \<^Const_>\<open>Not for _\<close> => Conv.arg_conv unit_conv t
+          \<^Const_>\<open>HOL.conj for _ _\<close> => shared_binop_conv unit_conv t
+        | \<^Const_>\<open>HOL.disj for _ _\<close> => shared_binop_conv unit_conv t
+        | \<^Const_>\<open>Not for _\<close> => shared_arg_conv unit_conv t
         | \<^Const_>\<open>HOL.eq _ for \<^Const_>\<open>times _ for c y\<close> _\<close> => rel c y
         | \<^Const_>\<open>less _ for \<^Const_>\<open>times _ for c y\<close> _\<close> => rel c y
         | \<^Const_>\<open>less_eq _ for \<^Const_>\<open>times _ for c y\<close> _\<close> => rel c y
@@ -2248,32 +2275,22 @@ val () =
     check \<^cterm>\<open>P \<or> (Q \<or> P)\<close> \<^term>\<open>P \<or> (Q \<or> P)\<close>
   end;
 
-(* whether both sides of th: A == B are the same object; constant time, unlike Thm.is_reflexive *)
-fun is_shared th = pointer_eq (Logic.dest_equals (Thm.prop_of th));
-
 val bool_idem_conv = bool_conv then_conv idem_conv;
 
 (* A == B for a conjunction or disjunction A: B is A with cv applied to its operands and simplified
    at the top; constant time apart from cv, whereas then_conv would compare both sides of the
-   theorem for the operands, up to their first difference; if nothing changes, A stays shared *)
+   theorem for the operands, up to their first difference *)
 fun simp_binop_conv cv ct =
   let
-    val (cA, cB) = Thm.dest_binop ct;
-    val thA = cv cA;
-    val thB = cv cB;
+    val th = shared_binop_conv cv ct;
+    val th' = bool_idem_conv (Thm.rhs_of th);
   in
-    if is_shared thA andalso is_shared thB then
-      bool_idem_conv ct
+    if is_shared th then
+      th'
+    else if is_shared th' then
+      th
     else
-      let
-        val th = Thm.combination (Thm.combination (Thm.reflexive (Thm.dest_fun2 ct)) thA) thB;
-        val th' = bool_idem_conv (Thm.rhs_of th);
-      in
-        if is_shared th' then
-          th
-        else
-          Thm.transitive th th'
-      end
+      Thm.transitive th th'
   end;
 
 (* A == A' for a formula A without quantifiers: A' is A with True and False, idempotence and
@@ -2282,7 +2299,7 @@ fun bool_simp_conv ct =
   (case Thm.term_of ct of
     \<^Const_>\<open>HOL.conj for _ _\<close> => simp_binop_conv bool_simp_conv ct
   | \<^Const_>\<open>HOL.disj for _ _\<close> => simp_binop_conv bool_simp_conv ct
-  | \<^Const_>\<open>Not for _\<close> => (Conv.arg_conv bool_simp_conv then_conv bool_conv) ct
+  | \<^Const_>\<open>Not for _\<close> => (shared_arg_conv bool_simp_conv then_conv bool_conv) ct
   | _ => Thm.reflexive ct);
 
 (* ~ A == B for A in NNF: B is the NNF of ~ A, with True and False, idempotence and complement
@@ -2547,8 +2564,8 @@ val conv_ss =
    formulas: A' is A with cv applied to its existential quantifiers *)
 fun exs_conv cv ct =
   (case Thm.term_of ct of
-    \<^Const_>\<open>HOL.conj for _ _\<close> => Conv.binop_conv (exs_conv cv) ct
-  | \<^Const_>\<open>HOL.disj for _ _\<close> => Conv.binop_conv (exs_conv cv) ct
+    \<^Const_>\<open>HOL.conj for _ _\<close> => shared_binop_conv (exs_conv cv) ct
+  | \<^Const_>\<open>HOL.disj for _ _\<close> => shared_binop_conv (exs_conv cv) ct
   | \<^Const_>\<open>Ex _ for _\<close> => cv ct
   | _ => Thm.reflexive ct);
 
