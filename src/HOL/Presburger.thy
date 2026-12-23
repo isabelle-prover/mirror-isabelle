@@ -538,6 +538,17 @@ proof (rule eq_reflection, rule cpmi [OF D])
   show "\<forall>x k. P' x = P' (x - k * D)" by (rule periodic_step) (simp add: period [symmetric])
 qed
 
+lemma cpmi_pointwise_empty:
+  fixes D z :: int
+  assumes D: "0 < D" and inf: "\<And>x. x < z \<Longrightarrow> P x \<equiv> P' x"
+    and set: "\<And>x. P x \<longrightarrow> P (x - D)" and period: "\<And>x. P' x \<equiv> P' (x - D)"
+  shows "\<exists>x. P x \<equiv> \<exists>j\<in>{1..D}. P' j"
+proof -
+  have "\<exists>x. P x \<equiv> (\<exists>j\<in>{1..D}. P' j) \<or> (\<exists>j\<in>{1..D}. \<exists>b\<in>{}. P (b + j))"
+    by (rule cpmi_pointwise [OF D]) (rule inf, assumption | rule set | rule period)+
+  then show "\<exists>x. P x \<equiv> \<exists>j\<in>{1..D}. P' j" by simp
+qed
+
 lemma cppi_pointwise:
   fixes D z :: int
   assumes D: "0 < D" and inf: "\<And>x. z < x \<Longrightarrow> P x \<equiv> P' x"
@@ -549,6 +560,17 @@ proof (rule eq_reflection, rule cppi [OF D])
   show "\<forall>x. (\<forall>j\<in>{1..D}. \<forall>b\<in>S. x \<noteq> b - j) \<longrightarrow> P x \<longrightarrow> P (x + D)" using set by blast
   have "P' (x - D) = P' x" for x using period [of "x - D"] by simp
   then show "\<forall>x k. P' x = P' (x - k * D)" by (intro periodic_step) simp
+qed
+
+lemma cppi_pointwise_empty:
+  fixes D z :: int
+  assumes D: "0 < D" and inf: "\<And>x. z < x \<Longrightarrow> P x \<equiv> P' x"
+    and set: "\<And>x. P x \<longrightarrow> P (x + D)" and period: "\<And>x. P' x \<equiv> P' (x + D)"
+  shows "\<exists>x. P x \<equiv> \<exists>j\<in>{1..D}. P' j"
+proof -
+  have "\<exists>x. P x \<equiv> (\<exists>j\<in>{1..D}. P' j) \<or> (\<exists>j\<in>{1..D}. \<exists>b\<in>{}. P (b - j))"
+    by (rule cppi_pointwise [OF D]) (rule inf, assumption | rule set | rule period)+
+  then show "\<exists>x. P x \<equiv> \<exists>j\<in>{1..D}. P' j" by simp
 qed
 
 lemma simp_from_to: "{i..j::int} = (if j < i then {} else insert i {i+1..j})"

@@ -615,24 +615,7 @@ fun shift_disj th =
 
 fun disj_assoc_conv ct = shift_disj (split_disj (Thm.reflexive ct));
 
-fun bex_empty_false ct =
-  let val cP = Thm.dest_arg ct in
-    \<^instantiate>\<open>P = cP in lemma \<open>Bex {} P \<equiv> False\<close> for P :: \<open>int \<Rightarrow> bool\<close> by simp\<close>
-  end;
-
 in
-
-(* A == A' for a disjunction A of formulas from cpmi and cppi: A' is A with its disjuncts
-   EX j:{1..D}. EX b:{}. P evaluated to False and True and False simplified, right after the
-   elimination, before the whole formula is normalized: the body P is not needed, and it can be
-   large, e.g. the expansion of the previously eliminated quantifier; the outer quantifier is
-   evaluated as well, such that its D instances False are not expanded *)
-fun bex_empty_conv ctxt ct =
-  (case Thm.term_of ct of
-    \<^Const_>\<open>HOL.disj for _ _\<close> => (Conv.binop_conv (bex_empty_conv ctxt) then_conv bool_conv) ct
-  | \<^Const_>\<open>Bex _ for _ \<open>Abs (_, _, \<^Const_>\<open>Bex _ for \<^Const_>\<open>bot _\<close> _\<close>)\<close>\<close> =>
-      (Conv.arg_conv (Conv.abs_conv (K bex_empty_false) ctxt) then_conv bex_false) ct
-  | _ => Conv.all_conv ct);
 
 (* A == A' for a formula A, e.g. from cpmi and cppi in cooperex_conv: A' is A with its bounded
    quantifiers over integer intervals, e.g. EX j:{1..D}, expanded one instance at a time by
@@ -832,18 +815,21 @@ fun atom x t inf_rule set period : pointwise =
 fun set_atom (x, D, S) th t prems =
   FWD (inst [(x_var, x), (D_var, D), (S_var, S), (t_var, t)] th) prems;
 
-(* ct is EX x. p, where p is given by its abstraction P; hyp is the hypothesis for the set *)
-fun cooper_thm rule hyp (x, p) D S dp ({z, inf, set, period}: pointwise) =
+(* EX x. p == R, where hyp is the hypothesis for the set S; empty_rule is for an empty set *)
+fun cooper_thm rule empty_rule hyp (x, p) D S dp ({z, inf, set, period}: pointwise) =
   let
+    val (rule', set') =
+      (case Thm.term_of S of
+        \<^Const_>\<open>bot _\<close> => (empty_rule, set)
+      | _ => (rule, Thm.implies_intr hyp set));
     val p' = rhs_inf inf;
     fun int_pred_var a = ((a, 0), \<^typ>\<open>int \<Rightarrow> bool\<close>);
   in
     FWD
       (Thm.instantiate_beta (TVars.empty,
         Vars.make [(int_pred_var "P", Thm.lambda x p), (int_pred_var "P'", Thm.lambda x p'),
-          (D_var, D), (S_var, S), (z_var, z)]) rule)
-      [dp, Thm.forall_intr x inf, Thm.forall_intr x (Thm.implies_intr hyp set),
-        Thm.forall_intr x period]
+          (D_var, D), (S_var, S), (z_var, z)]) rule')
+      [dp, Thm.forall_intr x inf, Thm.forall_intr x set', Thm.forall_intr x period]
   end;
 
 in
@@ -876,7 +862,7 @@ fun cooper_minf (x, p) D S dp dvd inS =
   in
     pointwise min_tm at @{thm minf_pointwise(1)} @{thm minf_pointwise(2)} @{thm minf_pointwise(9)}
       @{thm period_pointwise(1)} x D dvd p
-    |> cooper_thm @{thm cpmi_pointwise} hyp (x, p) D S dp
+    |> cooper_thm @{thm cpmi_pointwise} @{thm cpmi_pointwise_empty} hyp (x, p) D S dp
   end;
 
 fun cooper_pinf (x, p) D S dp dvd inS =
@@ -907,7 +893,7 @@ fun cooper_pinf (x, p) D S dp dvd inS =
   in
     pointwise max_tm at @{thm pinf_pointwise(1)} @{thm pinf_pointwise(2)} @{thm pinf_pointwise(9)}
       @{thm period_pointwise(2)} x D dvd p
-    |> cooper_thm @{thm cppi_pointwise} hyp (x, p) D S dp
+    |> cooper_thm @{thm cppi_pointwise} @{thm cppi_pointwise_empty} hyp (x, p) D S dp
   end;
 
 end;
@@ -2132,8 +2118,7 @@ fun cooperex_conv ctxt vs =
     fun norm cJ =
       literals_conv (linearize_conv ctxt (vs @ [Thm.term_of cJ]));
   in
-    unify then_conv elim_conv ctxt vs then_conv bex_empty_conv ctxt
-    then_conv simp_thms_conv ctxt
+    unify then_conv elim_conv ctxt vs then_conv simp_thms_conv ctxt
     then_conv literals_conv (outer_atom_conv ctxt vs)
     then_conv eval_conv ctxt norm
   end;
