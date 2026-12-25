@@ -95,6 +95,15 @@ no class target syntax is applied.  Minor INCOMPATIBILITY.
     let MaSh learn before each goal, as if "sledgehammer learn_isar" had been
     written there.
 
+* Presburger:
+  - Improved performance of the proof method "presburger", notably for
+    problems with large divisors or coefficients, and for quantified
+    variables that are determined by an equation.
+  - Support for divisibility by zero: "0 dvd t" is treated as "t = 0",
+    instead of making the proof method fail.
+  - Attribute "presburger del" removes only the given constants, instead
+    of all constants known to the proof method.
+
 * Theory "HOL.Product_Type":
   - Renamed lemmas. The old names are still available as legacy bindings.
       Collect_split_mono_strong ~> Collect_case_prod_mono_strong
@@ -117,6 +126,13 @@ no class target syntax is applied.  Minor INCOMPATIBILITY.
 * Theory "HOL.List":
   - Renamed lemmas. Minor INCOMPATIBILITY.
       inj_split_Cons ~> inj_case_prod_Cons
+
+* Theory "HOL-Decision_Procs.Conversions":
+  - Moved ML conversions for comparisons of numerals to the new structure
+    Numeral_Conv, which is already available in theory "HOL.Num".
+    Minor INCOMPATIBILITY.
+      le_conv' ~> Numeral_Conv.le_neg_conv
+      less_conv' ~> Numeral_Conv.less_neg_conv
 
 * Theory "HOL-Library.FSet":
   - Added lemmas.
