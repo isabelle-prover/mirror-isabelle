@@ -2807,6 +2807,41 @@ lemma less_eq_iff_succ_less:
   \<open>a \<le> b \<longleftrightarrow> a < b + 1\<close>
   using less_iff_succ_less_eq [of a \<open>b + 1\<close>] by simp
 
+lemma not_dvd_mult_add_less:
+  assumes \<open>0 < r\<close> and \<open>r < d\<close>
+  shows \<open>\<not> d dvd d * q + r\<close>
+proof
+  assume \<open>d dvd d * q + r\<close>
+  then obtain k where k: \<open>d * q + r = d * k\<close>
+    by (rule dvdE)
+  from assms have \<open>0 \<le> d\<close>
+    by (auto dest: less_trans intro: less_imp_le)
+  show False
+  proof (cases \<open>k \<le> q\<close>)
+    case True
+    from this \<open>0 \<le> d\<close> have \<open>d * k \<le> d * q\<close>
+      by (rule mult_left_mono)
+    with k have \<open>d * q + r \<le> d * q + 0\<close>
+      by simp
+    then have \<open>r \<le> 0\<close>
+      by (rule add_le_imp_le_left)
+    with \<open>0 < r\<close> show False
+      by simp
+  next
+    case False
+    then have \<open>q + 1 \<le> k\<close>
+      by (simp add: not_le less_iff_succ_less_eq)
+    from this \<open>0 \<le> d\<close> have \<open>d * (q + 1) \<le> d * k\<close>
+      by (rule mult_left_mono)
+    with k have \<open>d * q + d \<le> d * q + r\<close>
+      by (simp add: distrib_left)
+    then have \<open>d \<le> r\<close>
+      by (rule add_le_imp_le_left)
+    with \<open>r < d\<close> show False
+      by simp
+  qed
+qed
+
 end
 
 text \<open>Reasoning about inequalities with division\<close>

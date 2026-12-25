@@ -408,10 +408,282 @@ proof-
  ultimately show ?thesis by blast
 qed
 
+subsubsection \<open>Pointwise versions\<close>
+
+text \<open>
+  The following lemmas are stated for a fixed \<open>x\<close>, so that the proofs for a formula can be combined from
+  those for its subformulas by propositional rules, without abstracting over \<open>x\<close> at every connective.
+  The bound \<open>z\<close> is an explicit witness for the existential quantifier in @{thm [source] minf} and
+  @{thm [source] pinf}.
+\<close>
+
+lemma minf_pointwise:
+  fixes x z z' t :: int
+  shows
+    "(x < z \<Longrightarrow> P \<equiv> P') \<Longrightarrow> (x < z' \<Longrightarrow> Q \<equiv> Q') \<Longrightarrow> x < min z z' \<Longrightarrow> (P \<and> Q) \<equiv> (P' \<and> Q')"
+    "(x < z \<Longrightarrow> P \<equiv> P') \<Longrightarrow> (x < z' \<Longrightarrow> Q \<equiv> Q') \<Longrightarrow> x < min z z' \<Longrightarrow> (P \<or> Q) \<equiv> (P' \<or> Q')"
+    "x < t \<Longrightarrow> (x = t) \<equiv> False"
+    "x < t \<Longrightarrow> (x \<noteq> t) \<equiv> True"
+    "x < t \<Longrightarrow> (x < t) \<equiv> True"
+    "x < t \<Longrightarrow> (x \<le> t) \<equiv> True"
+    "x < t \<Longrightarrow> (x > t) \<equiv> False"
+    "x < t \<Longrightarrow> (x \<ge> t) \<equiv> False"
+    "x < 0 \<Longrightarrow> P \<equiv> P"
+  by simp_all
+
+lemma pinf_pointwise:
+  fixes x z z' t :: int
+  shows
+    "(z < x \<Longrightarrow> P \<equiv> P') \<Longrightarrow> (z' < x \<Longrightarrow> Q \<equiv> Q') \<Longrightarrow> max z z' < x \<Longrightarrow> (P \<and> Q) \<equiv> (P' \<and> Q')"
+    "(z < x \<Longrightarrow> P \<equiv> P') \<Longrightarrow> (z' < x \<Longrightarrow> Q \<equiv> Q') \<Longrightarrow> max z z' < x \<Longrightarrow> (P \<or> Q) \<equiv> (P' \<or> Q')"
+    "t < x \<Longrightarrow> (x = t) \<equiv> False"
+    "t < x \<Longrightarrow> (x \<noteq> t) \<equiv> True"
+    "t < x \<Longrightarrow> (x < t) \<equiv> False"
+    "t < x \<Longrightarrow> (x \<le> t) \<equiv> False"
+    "t < x \<Longrightarrow> (x > t) \<equiv> True"
+    "t < x \<Longrightarrow> (x \<ge> t) \<equiv> True"
+    "0 < x \<Longrightarrow> P \<equiv> P"
+  by simp_all
+
+lemma bset_pointwise:
+  fixes x t D :: int
+  assumes D: "0 < D" and S: "\<forall>j\<in>{1..D}. \<forall>b\<in>S. x \<noteq> b + j"
+  shows
+    "t - 1 \<in> S \<Longrightarrow> x = t \<longrightarrow> x - D = t"
+    "t \<in> S \<Longrightarrow> x \<noteq> t \<longrightarrow> x - D \<noteq> t"
+  using bset(3,4) [OF D, THEN spec, THEN mp, OF _ S] by blast+
+
+lemma bset_pointwise_cover:
+  fixes x t D :: int
+  assumes S: "\<forall>j\<in>{1..D}. \<forall>b\<in>S. x \<noteq> b + j"
+  shows
+    "t \<in> S \<Longrightarrow> x > t \<longrightarrow> x - D > t"
+    "t - 1 \<in> S \<Longrightarrow> x \<ge> t \<longrightarrow> x - D \<ge> t"
+proof -
+  have *: "\<not> (b < x \<and> x \<le> b + D)" if "b \<in> S" for b
+    using S [rule_format, of "x - b" b] that by auto
+  show "t \<in> S \<Longrightarrow> x > t \<longrightarrow> x - D > t" using * [of t] by auto
+  show "t - 1 \<in> S \<Longrightarrow> x \<ge> t \<longrightarrow> x - D \<ge> t" using * [of "t - 1"] by auto
+qed
+
+lemma bset_pointwise_mono:
+  fixes x t D :: int
+  assumes "0 < D"
+  shows "x < t \<longrightarrow> x - D < t" and "x \<le> t \<longrightarrow> x - D \<le> t"
+  using assms by simp_all
+
+lemma aset_pointwise:
+  fixes x t D :: int
+  assumes D: "0 < D" and S: "\<forall>j\<in>{1..D}. \<forall>b\<in>S. x \<noteq> b - j"
+  shows
+    "t + 1 \<in> S \<Longrightarrow> x = t \<longrightarrow> x + D = t"
+    "t \<in> S \<Longrightarrow> x \<noteq> t \<longrightarrow> x + D \<noteq> t"
+  using aset(3,4) [OF D, THEN spec, THEN mp, OF _ S] by blast+
+
+lemma aset_pointwise_cover:
+  fixes x t D :: int
+  assumes S: "\<forall>j\<in>{1..D}. \<forall>b\<in>S. x \<noteq> b - j"
+  shows
+    "t \<in> S \<Longrightarrow> x < t \<longrightarrow> x + D < t"
+    "t + 1 \<in> S \<Longrightarrow> x \<le> t \<longrightarrow> x + D \<le> t"
+proof -
+  have *: "\<not> (x < b \<and> b \<le> x + D)" if "b \<in> S" for b
+    using S [rule_format, of "b - x" b] that by auto
+  show "t \<in> S \<Longrightarrow> x < t \<longrightarrow> x + D < t" using * [of t] by auto
+  show "t + 1 \<in> S \<Longrightarrow> x \<le> t \<longrightarrow> x + D \<le> t" using * [of "t + 1"] by auto
+qed
+
+lemma aset_pointwise_mono:
+  fixes x t D :: int
+  assumes "0 < D"
+  shows "x > t \<longrightarrow> x + D > t" and "x \<ge> t \<longrightarrow> x + D \<ge> t"
+  using assms by simp_all
+
+lemma period_pointwise:
+  fixes d t x D :: int
+  assumes "d dvd D"
+  shows "d dvd x + t \<equiv> d dvd (x - D) + t" and "d dvd x + t \<equiv> d dvd (x + D) + t"
+  using inf_period(3) [OF assms, THEN spec, THEN spec, of x t 1]
+    inf_period(3) [OF assms, THEN spec, THEN spec, of x t "- 1"]
+  by simp_all
+
+lemma periodic_step:
+  fixes D :: int
+  assumes step: "\<And>x. P (x - D) = P x"
+  shows "\<forall>x k. P x = P (x - k * D)"
+proof (intro allI)
+  fix x k
+  show "P x = P (x - k * D)"
+  proof (induct k rule: int_induct [where k = 0])
+    case base
+    show ?case by simp
+  next
+    case (step1 i)
+    with step [of "x - i * D"] show ?case by (simp add: algebra_simps)
+  next
+    case (step2 i)
+    with step [of "x - (i - 1) * D"] show ?case by (simp add: algebra_simps)
+  qed
+qed
+
+lemma cpmi_pointwise:
+  fixes D z :: int
+  assumes D: "0 < D" and inf: "\<And>x. x < z \<Longrightarrow> P x \<equiv> P' x"
+    and set: "\<And>x. \<forall>j\<in>{1..D}. \<forall>b\<in>S. x \<noteq> b + j \<Longrightarrow> P x \<longrightarrow> P (x - D)"
+    and period: "\<And>x. P' x \<equiv> P' (x - D)"
+  shows "\<exists>x. P x \<equiv> (\<exists>j\<in>{1..D}. P' j) \<or> (\<exists>j\<in>{1..D}. \<exists>b\<in>S. P (b + j))"
+proof (rule eq_reflection, rule cpmi [OF D])
+  show "\<exists>z. \<forall>x<z. P x = P' x" using inf [THEN meta_eq_to_obj_eq] by blast
+  show "\<forall>x. (\<forall>j\<in>{1..D}. \<forall>b\<in>S. x \<noteq> b + j) \<longrightarrow> P x \<longrightarrow> P (x - D)" using set by blast
+  show "\<forall>x k. P' x = P' (x - k * D)" by (rule periodic_step) (simp add: period [symmetric])
+qed
+
+lemma cpmi_pointwise_empty:
+  fixes D z :: int
+  assumes D: "0 < D" and inf: "\<And>x. x < z \<Longrightarrow> P x \<equiv> P' x"
+    and set: "\<And>x. P x \<longrightarrow> P (x - D)" and period: "\<And>x. P' x \<equiv> P' (x - D)"
+  shows "\<exists>x. P x \<equiv> \<exists>j\<in>{1..D}. P' j"
+proof -
+  have "\<exists>x. P x \<equiv> (\<exists>j\<in>{1..D}. P' j) \<or> (\<exists>j\<in>{1..D}. \<exists>b\<in>{}. P (b + j))"
+    by (rule cpmi_pointwise [OF D]) (rule inf, assumption | rule set | rule period)+
+  then show "\<exists>x. P x \<equiv> \<exists>j\<in>{1..D}. P' j" by simp
+qed
+
+lemma cppi_pointwise:
+  fixes D z :: int
+  assumes D: "0 < D" and inf: "\<And>x. z < x \<Longrightarrow> P x \<equiv> P' x"
+    and set: "\<And>x. \<forall>j\<in>{1..D}. \<forall>b\<in>S. x \<noteq> b - j \<Longrightarrow> P x \<longrightarrow> P (x + D)"
+    and period: "\<And>x. P' x \<equiv> P' (x + D)"
+  shows "\<exists>x. P x \<equiv> (\<exists>j\<in>{1..D}. P' j) \<or> (\<exists>j\<in>{1..D}. \<exists>b\<in>S. P (b - j))"
+proof (rule eq_reflection, rule cppi [OF D])
+  show "\<exists>z. \<forall>x>z. P x = P' x" using inf [THEN meta_eq_to_obj_eq] by blast
+  show "\<forall>x. (\<forall>j\<in>{1..D}. \<forall>b\<in>S. x \<noteq> b - j) \<longrightarrow> P x \<longrightarrow> P (x + D)" using set by blast
+  have "P' (x - D) = P' x" for x using period [of "x - D"] by simp
+  then show "\<forall>x k. P' x = P' (x - k * D)" by (intro periodic_step) simp
+qed
+
+lemma cppi_pointwise_empty:
+  fixes D z :: int
+  assumes D: "0 < D" and inf: "\<And>x. z < x \<Longrightarrow> P x \<equiv> P' x"
+    and set: "\<And>x. P x \<longrightarrow> P (x + D)" and period: "\<And>x. P' x \<equiv> P' (x + D)"
+  shows "\<exists>x. P x \<equiv> \<exists>j\<in>{1..D}. P' j"
+proof -
+  have "\<exists>x. P x \<equiv> (\<exists>j\<in>{1..D}. P' j) \<or> (\<exists>j\<in>{1..D}. \<exists>b\<in>{}. P (b - j))"
+    by (rule cppi_pointwise [OF D]) (rule inf, assumption | rule set | rule period)+
+  then show "\<exists>x. P x \<equiv> \<exists>j\<in>{1..D}. P' j" by simp
+qed
+
 lemma simp_from_to: "{i..j::int} = (if j < i then {} else insert i {i+1..j})"
 apply(simp add:atLeastAtMost_def atLeast_def atMost_def)
 apply(fastforce)
 done
+
+text \<open>
+  Bounded quantifiers over a body \<open>P\<close> that contains a divisibility: only the numbers congruent to
+  \<open>i\<close> modulo \<open>d\<close> can satisfy \<open>P\<close>, such that the other ones need not be tested.
+\<close>
+
+lemma stride_le:
+  fixes d i x :: int
+  assumes "0 < d" "d dvd x - i" "i - d < x"
+  shows "i \<le> x"
+proof (rule ccontr)
+  assume "\<not> i \<le> x"
+  moreover have "d dvd i - x" using assms(2) by (simp add: dvd_diff_commute)
+  ultimately have "d \<le> i - x" by (intro zdvd_imp_le) simp_all
+  then show False using assms(3) by simp
+qed
+
+lemma stride_weaken:
+  fixes d g :: int
+  assumes "P \<equiv> \<lambda>x. d dvd t x \<and> Q x" "(g dvd d) \<equiv> True" "\<And>x. (g dvd t x) \<equiv> (g dvd u x)"
+  shows "P \<le> (\<lambda>x. g dvd u x)"
+proof (intro le_funI le_boolI)
+  fix x assume "P x"
+  then have "d dvd t x" by (simp add: assms(1))
+  moreover have "g dvd d" using assms(2) by simp
+  ultimately have "g dvd t x" by (rule dvd_trans [rotated])
+  then show "g dvd u x" by (simp only: assms(3))
+qed
+
+lemma stride_intro_plus:
+  fixes g k m s w :: int
+  assumes "P \<le> (\<lambda>x. g dvd 1 * x + k)" "m + k \<equiv> s" "(g dvd s) \<equiv> True"
+    "(0 \<le> w) \<equiv> True" "(w < g) \<equiv> True"
+  shows "P \<le> (\<lambda>x. 0 < g \<and> g dvd x - m)"
+proof (intro le_funI le_boolI conjI)
+  have "0 \<le> w" "w < g" using assms(4,5) by simp_all
+  then show "0 < g" by (rule le_less_trans)
+next
+  fix x assume "P x"
+  then have "g dvd x + k" using le_funD [OF assms(1), of x] by simp
+  moreover have "g dvd m + k" using assms(2,3) by simp
+  ultimately have "g dvd (x + k) - (m + k)" by (rule dvd_diff)
+  then show "g dvd x - m" by simp
+qed
+
+lemma stride_intro_minus:
+  fixes g k m s w :: int
+  assumes "P \<le> (\<lambda>x. g dvd - 1 * x + k)" "m + s \<equiv> k" "(g dvd s) \<equiv> True"
+    "(0 \<le> w) \<equiv> True" "(w < g) \<equiv> True"
+  shows "P \<le> (\<lambda>x. 0 < g \<and> g dvd x - m)"
+proof (intro le_funI le_boolI conjI)
+  have "0 \<le> w" "w < g" using assms(4,5) by simp_all
+  then show "0 < g" by (rule le_less_trans)
+next
+  fix x assume "P x"
+  then have "g dvd k - x" using le_funD [OF assms(1), of x] by simp
+  moreover have "g dvd s" using assms(3) by simp
+  ultimately have "g dvd s - (k - x)" by (rule dvd_diff [rotated])
+  moreover have "k = m + s" using assms(2) by simp
+  ultimately show "g dvd x - m" by simp
+qed
+
+lemma stride_start:
+  fixes d i j m w :: int
+  assumes stride: "P \<le> (\<lambda>x. 0 < d \<and> d dvd x - m)"
+    and "i + w \<equiv> m" "(0 \<le> w) \<equiv> True" "(w < d) \<equiv> True"
+  shows "Bex {i..j} P \<equiv> False \<or> Bex {m..j} P"
+proof (rule eq_reflection)
+  have w: "m = i + w" "0 \<le> w" "w < d" using assms(2-4) by simp_all
+  have "m \<le> x" if "P x" "i \<le> x" for x
+    using le_funD [OF stride, of x] that w by (intro stride_le [of d]) simp_all
+  moreover have "i \<le> m" using w by simp
+  ultimately show "Bex {i..j} P = (False \<or> Bex {m..j} P)"
+    unfolding Bex_def atLeastAtMost_iff by (blast intro: order_trans)
+qed
+
+lemma stride_step:
+  fixes d i j k :: int
+  assumes stride: "P \<le> (\<lambda>x. 0 < d \<and> d dvd x - i)" and "(i \<le> j) \<equiv> True" "i + d \<equiv> k"
+  shows "L \<or> Bex {i..j} P \<equiv> (L \<or> P i) \<or> Bex {k..j} P"
+proof (rule eq_reflection)
+  have ik: "i \<le> j" "k = i + d" using assms(2,3) by simp_all
+  have "x = i \<or> k \<le> x" if "P x" "i \<le> x" for x
+  proof (cases "x = i")
+    case False
+    have d: "0 < d" "d dvd x - i" using le_funD [OF stride, of x] that by simp_all
+    then have "d dvd x - k" by (simp add: ik diff_diff_eq [symmetric])
+    then have "k \<le> x" using d(1) that False by (intro stride_le [of d]) (simp_all add: ik)
+    then show ?thesis ..
+  qed simp
+  moreover have "i \<le> x" if "P x" "k \<le> x" for x
+    using le_funD [OF stride, of x] that ik by simp
+  ultimately have "Bex {i..j} P \<longleftrightarrow> P i \<or> Bex {k..j} P"
+    using ik(1) unfolding Bex_def atLeastAtMost_iff by blast
+  then show "(L \<or> Bex {i..j} P) = ((L \<or> P i) \<or> Bex {k..j} P)" by simp
+qed
+
+lemma stride_next:
+  fixes d i k :: int
+  assumes "P \<le> (\<lambda>x. 0 < d \<and> d dvd x - i)" "i + d \<equiv> k"
+  shows "P \<le> (\<lambda>x. 0 < d \<and> d dvd x - k)"
+proof (intro le_funI le_boolI)
+  fix x assume "P x"
+  then have "0 < d" "d dvd x - i" using le_funD [OF assms(1), of x] by simp_all
+  moreover have "k = i + d" using assms(2) by simp
+  ultimately show "0 < d \<and> d dvd x - k" by (simp add: diff_diff_eq [symmetric])
+qed
 
 theorem unity_coeff_ex: "(\<exists>(x::'a::{semiring_0,Rings.dvd}). P (l * x)) \<equiv> (\<exists>x. l dvd (x + 0) \<and> P x)"
   unfolding dvd_def by (rule eq_reflection, rule iffI) auto
