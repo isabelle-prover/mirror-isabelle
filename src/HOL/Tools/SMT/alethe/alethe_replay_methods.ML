@@ -188,7 +188,7 @@ sig
   val add_alethe_rule: string * alethe_tac_step_args -> Context.generic -> Context.generic
   val del_alethe_rule: string -> Context.generic -> Context.generic
   val get_alethe_tac: Proof.context -> string -> alethe_tac_step_args option
-  val print_alethe_tac: Proof.context -> Pretty.T
+  val print_alethe_tac: Proof.context -> unit
 
   (*Useful lifting of tactics*)
   val REPEAT_CHANGED: ('a -> tactic) -> 'a -> tactic
@@ -394,10 +394,9 @@ val del_alethe_rule = Data.map o AList.delete (op =)
 fun get_alethe_tac ctxt = AList.lookup (op =) (Data.get (Context.Proof ctxt))
 
 fun print_alethe_tac ctxt =
-  Data.get (Context.Proof ctxt)
-  |> map (fn (a, b) => a ^ "->" ^ @{make_string} b)
-  |> map Pretty.str
-  |> Pretty.big_list "Declared alethe rules:\n"
+  Pretty.big_list "declared alethe rules:"
+    (map (Pretty.str o fst) (Data.get (Context.Proof ctxt)))
+  |> Pretty.writeln
 
 
 (** Tactics for Reconstruction **)
