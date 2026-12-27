@@ -206,11 +206,6 @@ end;
 structure Alethe_Replay_Methods: ALETHE_REPLAY_METHODS =
 struct
 
-(*TODO: remove, but to prepare transition to next isabelle*)
-nonfix addsimps
-nonfix addsimprocs
-(*end*)
-
 open SMT_Config
 fun debug_msg ctxt = alethe_debug_msg ctxt "alethe_replay_methods"
 fun debug_msg_tac' ctxt verbosity str = K (SMT_Config.alethe_debug_msg_tac ctxt "alethe_replay_methods" verbosity str)
