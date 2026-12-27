@@ -76,7 +76,6 @@ sig
   val occs: term * term -> bool
   val close_form: term -> term
   val combound: term * int * int -> term
-  val rlist_abs: (string * typ) list * term -> term
   val incr_tvar_same: int -> typ Same.operation
   val incr_tvar: int -> typ -> typ
   val incr_indexes_operation: {fixed: string list, Ts: typ list, inc: int, level: int} ->
@@ -451,10 +450,6 @@ fun close_form A =
 fun combound (t, n, k) =
     if  k>0  then  combound (t,n+1,k-1) $ (Bound n)  else  t;
 
-(* ([xn,...,x1], t)   goes to   \<lambda>x1 ... xn. t *)
-fun rlist_abs ([], body) = body
-  | rlist_abs ((a,T)::pairs, body) = rlist_abs(pairs, Abs(a, T, body));
-
 fun incr_tvar_same 0 = Same.same
   | incr_tvar_same inc = Term.map_atyps_same
       (fn TVar ((a, i), S) => TVar ((a, i + inc), S)
@@ -600,10 +595,10 @@ fun strip_assums_all (params, Const("Pure.all",_)$Abs(a,T,t)) =
 fun assum_pairs(nasms,A) =
   let val (params, A') = strip_assums_all ([],A)
       val (Hs,B) = strip_assums_imp (nasms,[],A')
-      fun abspar t = rlist_abs(params, t)
-      val D = abspar B
+      val abs_params = fold Term.abs params
+      val D = abs_params B
       fun pairrev ([], pairs) = pairs
-        | pairrev (H::Hs, pairs) = pairrev(Hs,  (abspar H, D) :: pairs)
+        | pairrev (H::Hs, pairs) = pairrev(Hs,  (abs_params H, D) :: pairs)
   in  pairrev (Hs,[])
   end;
 
@@ -611,8 +606,7 @@ fun assum_problems (nasms, A) =
   let
     val (params, A') = strip_assums_all ([], A)
     val (Hs, B) = strip_assums_imp (nasms, [], A')
-    fun abspar t = rlist_abs (params, t)
-  in (abspar, rev Hs, B) end;
+  in (fold Term.abs params, rev Hs, B) end;
 
 
 (* global schematic variables *)

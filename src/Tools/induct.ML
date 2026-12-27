@@ -682,8 +682,8 @@ fun meta_spec_tac ctxt n (x, T) = SUBGOAL (fn (goal, i) =>
       |> `(Thm.prop_of #> Logic.strip_assums_concl)
       |-> (fn pred $ arg =>
         infer_instantiate ctxt
-          [(#1 (dest_Var (head_of pred)), Thm.cterm_of ctxt (Logic.rlist_abs (xs, body))),
-           (#1 (dest_Var (head_of arg)), Thm.cterm_of ctxt (Logic.rlist_abs (xs, v)))]);
+          [(#1 (dest_Var (head_of pred)), Thm.cterm_of ctxt (fold Term.abs xs body)),
+           (#1 (dest_Var (head_of arg)), Thm.cterm_of ctxt (fold Term.abs xs v))]);
 
     fun goal_concl k xs \<^Const_>\<open>Pure.all _ for \<open>Abs (a, T, B)\<close>\<close> = goal_concl k ((a, T) :: xs) B
       | goal_concl 0 xs B =

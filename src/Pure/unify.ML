@@ -210,7 +210,7 @@ fun assignment context (rbinder, t, u) env =
     (case rigid_occurs_term (init_seen (), env, v, u) of
       NoOcc =>
         let val env = unify_types context (Envir.body_type env T, fastype env (rbinder, u)) env
-        in Envir.update (vT, Logic.rlist_abs (rbinder, u)) env end
+        in Envir.update (vT, fold Term.abs rbinder u) env end
     | Nonrigid => raise ASSIGN
     | Rigid => raise CANTUNIFY)
   end;
@@ -437,7 +437,7 @@ fun ff_assign context (env, rbinder, t, u) : Envir.env =
     if occurs_term (init_seen (), env, v, u) then raise ASSIGN
     else
       let val env = unify_types context (Envir.body_type env T, fastype env (rbinder, u)) env
-      in Envir.vupdate (vT, Logic.rlist_abs (rbinder, u)) env end
+      in Envir.vupdate (vT, fold Term.abs rbinder u) env end
   end;
 
 
@@ -538,8 +538,8 @@ fun add_tpair (rbinder, (t0, u0), tpairs) : (term * term) list =
   if t0 aconv u0 then tpairs
   else
     let
-      val t = Logic.rlist_abs (rbinder, t0)
-      and u = Logic.rlist_abs (rbinder, u0);
+      val t = fold Term.abs rbinder t0
+      and u = fold Term.abs rbinder u0;
       fun same (t', u') = (t aconv t') andalso (u aconv u')
     in if exists same tpairs then tpairs else (t, u) :: tpairs end;
 
@@ -594,8 +594,7 @@ fun print_dpairs context msg (env, dpairs) =
     fun pdp (rbinder, t, u) =
       let
         val ctxt = Context.proof_of context;
-        fun termT t =
-          Syntax.pretty_term ctxt (Envir.norm_term env (Logic.rlist_abs (rbinder, t)));
+        fun termT t = Syntax.pretty_term ctxt (Envir.norm_term env (fold Term.abs rbinder t));
       in Pretty.string_of (Pretty.block0 [termT u, Pretty.str " \<equiv>\<^sup>?", Pretty.brk 1, termT t]) end;
   in
     cond_tracing context (fn () => msg);
