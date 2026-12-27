@@ -1640,7 +1640,7 @@ local
          (case i of
            Var ((n2, _), _) => if n1 = to_upper n2 then j else i
          | _ => i) (*veriT: j or i; cvc5: only j*)
-         |> Term.subst_free insts
+         |> Term.subst_free (op aconv) insts
          |> subst_var_untyped (map (fn (x, t) => (Var ((x, 0), @{typ dummy}), Thm.term_of t)) params)
          |> Thm.cterm_of context
 

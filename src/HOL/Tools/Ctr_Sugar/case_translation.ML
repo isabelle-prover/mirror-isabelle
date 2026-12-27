@@ -339,7 +339,7 @@ fun mk_case ctxt used range_ty =
               val used' = add_row_used row used;
               fun expnd c =
                 let val capp = list_comb (fresh_constr ty used' c)
-                in ((prfx, capp :: ps), (subst_free [(p, capp)] rhs, tag)) end;
+                in ((prfx, capp :: ps), (Term.subst_free (op aconv) [(p, capp)] rhs, tag)) end;
             in map expnd constructors end
           else [row];
 
@@ -354,7 +354,7 @@ fun mk_case ctxt used range_ty =
               NONE =>
                 let
                   val rows' = map (fn ((v, _), row) => row ||>
-                    apfst (subst_free [(v, u)]) |>> v_to_prfx) (col0 ~~ rows);
+                    apfst (Term.subst_free (op aconv) [(v, u)]) |>> v_to_prfx) (col0 ~~ rows);
                 in mk us rows' end
             | SOME (Const (cname, cT), i) =>
                 (case get_info (cname, cT) of
@@ -566,7 +566,7 @@ fun strip_case' ctxt d (pat, rhs) =
           Term.exists_subterm (curry (op aconv) exp) rhs') clauses)
       then
         maps (strip_case' ctxt d) (map (fn (pat', rhs') =>
-          (subst_free [(exp, pat')] pat, rhs')) clauses)
+          (Term.subst_free (op aconv) [(exp, pat')] pat, rhs')) clauses)
       else [(pat, rhs)]
   | _ => [(pat, rhs)]);
 

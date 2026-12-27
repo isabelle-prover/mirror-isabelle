@@ -34,7 +34,7 @@ fun subst_only_free pairs =
   in (not (Termtab.is_empty pairs)) ? substf end;
 
 fun subst_free_if_nonempty concl_transformation =
-  (not (null concl_transformation)) ? Term.subst_free concl_transformation
+  (not (null concl_transformation)) ? Term.subst_free (op aconv) concl_transformation
 
 fun add_box_symbols ctxt t ct =
   let

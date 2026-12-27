@@ -1216,7 +1216,7 @@ fun IT_EXISTS ctxt blist th =
     fun ex v M = Thm.cterm_of ctxt (USyntax.mk_exists{Bvar=v,Body = M})
   in
     fold_rev (fn (b as (r1,r2)) => fn thm =>
-        EXISTS ctxt (ex r2 (subst_free [b]
+        EXISTS ctxt (ex r2 (Term.subst_free (op aconv) [b]
                    (HOLogic.dest_Trueprop(Thm.prop_of thm))), Thm.cterm_of ctxt r1)
               thm)
        blist' th
@@ -1479,7 +1479,7 @@ fun CONTEXT_REWRITE_RULE main_ctxt (func, G, cut_lemma, congs) th =
               let val ((vstrl, _, used'), args) = dest_pbeta_redex used lhs_eq (length vlist)
                   val _ = forall (op aconv) (ListPair.zip (vlist, args))
                     orelse error "assertion failed in CONTEXT_REWRITE_RULE"
-                  val imp_body1 = subst_free (ListPair.zip (args, vstrl))
+                  val imp_body1 = Term.subst_free (op aconv) (ListPair.zip (args, vstrl))
                                              imp_body
                   val tych = Thm.cterm_of ctxt
                   val ants1 = map tych (Logic.strip_imp_prems imp_body1)
@@ -1753,7 +1753,7 @@ type pattern = term * (int * bool)
 
 fun pattern_map f (tm,x) = (f tm, x);
 
-fun pattern_subst theta = pattern_map (subst_free theta);
+fun pattern_subst theta = pattern_map (Term.subst_free (op aconv) theta);
 
 val pat_of = fst;
 fun row_of_pat x = fst (snd x);

@@ -197,7 +197,7 @@ fun tryeqs [] (ct, ctxt) bds = error "Cannot find the atoms equation"
         val vsns_map = vss ~~ vsns;
         val xns_map = fst (split_list nths) ~~ xns;
         val subst = map (fn (nt, xn) => (nt, Var ((xn, 0), fastype_of nt))) xns_map;
-        val rhs_P = subst_free subst rhs;
+        val rhs_P = Term.subst_free (op aconv) subst rhs;
         val (tyenv, tmenv) = Pattern.match thy (rhs_P, Thm.term_of ct) (Vartab.empty, Vartab.empty);
         val sbst = Envir.subst_term (tyenv, tmenv);
         val sbsT = Envir.subst_type tyenv;

@@ -124,7 +124,7 @@ let
       (length rec_tms));
 
   (*replace each set by the corresponding Part(A,h)*)
-  val part_intrs = map (subst_free (rec_tms ~~ parts) o fp_part) intr_tms;
+  val part_intrs = map (Term.subst_free (op aconv) (rec_tms ~~ parts) o fp_part) intr_tms;
 
   val fp_abs =
     absfree (X', \<^Type>\<open>i\<close>)
@@ -305,7 +305,7 @@ let
              | NONE => (*possibly membership in M(rec_tm), for M monotone*)
                  let fun mk_sb (rec_tm,pred) =
                              (rec_tm, \<^Const>\<open>Collect\<close> $ rec_tm $ pred)
-                 in  subst_free (map mk_sb ind_alist) prem :: iprems  end)
+                 in  Term.subst_free (op aconv) (map mk_sb ind_alist) prem :: iprems  end)
        | add_induct_prem ind_alist (prem,iprems) = prem :: iprems;
 
      (*Make a premise of the induction rule.*)

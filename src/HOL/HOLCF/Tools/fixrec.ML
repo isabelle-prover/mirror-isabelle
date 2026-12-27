@@ -275,7 +275,7 @@ fun compile_eqs match_name eqs =
           [vars] => vars
         | _ => fixrec_err "all equations in block must have the same arity"
     (* rename so all matchers use same free variables *)
-    fun rename (vs, t) = Term.subst_free (filter_out (op =) (vs ~~ vars)) t
+    fun rename (vs, t) = Term.subst_free (op aconv) (filter_out (op =) (vs ~~ vars)) t
     val rhs = big_lambdas vars (mk_run (foldr1 mk_mplus (map rename matchers)))
   in
     mk_trp (const === rhs)

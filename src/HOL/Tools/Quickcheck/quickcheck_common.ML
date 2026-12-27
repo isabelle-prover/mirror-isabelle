@@ -273,7 +273,7 @@ fun subtype_preprocess ctxt (T, (t, ts)) =
       in (v, Const (#Rep_name info, absT --> repT) $ Free (x, absT)) end
     val (prems, concl) = strip_imp t
     val subst = map subst_of (map_filter get_match prems)
-    val t' = Term.subst_free subst
+    val t' = Term.subst_free (op aconv) subst
      (fold_rev (curry HOLogic.mk_imp) (filter_out matches prems) concl)
   in (T, (t', ts)) end
 

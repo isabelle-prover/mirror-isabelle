@@ -404,7 +404,7 @@ fun apply_binding thy prob_name orig_parent_fmla target_fmla bindings =
                  else rest)
               t []
       in
-        Term.subst_free frees_monomorphised t
+        Term.subst_free (op aconv) frees_monomorphised t
         |> fold (fn (s, ty) => fn t =>
                     HOLogic.mk_all (s, ty, t))
               (map (snd #> dest_Free) frees_monomorphised)

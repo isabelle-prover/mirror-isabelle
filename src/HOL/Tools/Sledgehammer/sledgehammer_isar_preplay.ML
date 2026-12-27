@@ -130,7 +130,7 @@ fun thm_of_proof ctxt (Proof {fixes, assumptions, steps}) =
     val subst = map (`var_of_free #> swap #> apfst Free) fixes
   in
     Logic.list_implies (assumptions |> map snd, concl)
-    |> subst_free subst
+    |> Term.subst_free (op aconv) subst
     |> Skip_Proof.make_thm thy
   end
 

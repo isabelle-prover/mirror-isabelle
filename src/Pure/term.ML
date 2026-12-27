@@ -101,7 +101,6 @@ sig
   val subst_bound: term * term -> term
   val betapply: term * term -> term
   val betapplys: term * term list -> term
-  val subst_free: (term * term) list -> term -> term
   val abstract_over: term * term -> term
   val lambda: term -> term -> term
   val absfree: string * typ -> term -> term
@@ -168,6 +167,7 @@ sig
   val match_bvars: (term * term) -> (string * string) list -> (string * string) list
   val map_abs_vars: (string -> string) -> term -> term
   val rename_abs: term -> term -> term -> term option
+  val subst_free: (term * 'a -> bool) -> ('a * term) list -> term -> term
   val is_open: term -> bool
   val is_dependent: term -> bool
   val term_name: term -> string
@@ -826,10 +826,10 @@ fun strip_abs_eta k t =
 
 
 (*Substitute new for free occurrences of old in a term*)
-fun subst_free [] = I
-  | subst_free pairs =
+fun subst_free _ [] = I
+  | subst_free eq alist =
       let fun substf u =
-            case AList.lookup (op aconv) pairs u of
+            case AList.lookup eq alist u of
                 SOME u' => u'
               | NONE => (case u of Abs(a,T,t) => Abs(a, T, substf t)
                                  | t$u' => substf t $ substf u'
