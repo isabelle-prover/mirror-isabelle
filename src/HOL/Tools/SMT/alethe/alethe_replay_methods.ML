@@ -2232,13 +2232,8 @@ local
         THEN' TRY' (assume_tac ctxt))
     | prove_symm _ ctxt thms t = replay_error ctxt "invalid application in some symm rule" Unsupported thms [] t
 in
-  val symm_thm =
-  @{lemma \<open>(B = A) \<Longrightarrow> A = B\<close> by blast }
-  val symm = prove_symm symm_thm
-
-  val not_symm_thm =
-  @{lemma \<open>\<not>(B = A) \<Longrightarrow> \<not>(A = B)\<close> by blast }
-  val not_symm = prove_symm not_symm_thm
+  val symm = prove_symm @{lemma \<open>B = A \<Longrightarrow> A = B\<close> by blast}
+  val not_symm = prove_symm @{lemma \<open>B \<noteq> A \<Longrightarrow> A \<noteq> B\<close> by blast}
 end
 
 (* Shuffling Clauses and Arguments of Nary Commutative Operators *)
