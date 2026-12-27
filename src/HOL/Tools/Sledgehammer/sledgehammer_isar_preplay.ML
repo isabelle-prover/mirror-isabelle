@@ -126,11 +126,10 @@ fun thm_of_proof ctxt (Proof {fixes, assumptions, steps}) =
       | _ => raise Fail "preplay error: malformed subproof")
 
     val var_idx = maxidx_of_term concl + 1
-    fun var_of_free (x, T) = Var ((x, var_idx), T)
-    val subst = map (`var_of_free #> swap #> apfst Free) fixes
+    val subst = Frees.build (fixes |> fold (fn (x, T) => Frees.add ((x, T), Var ((x, var_idx), T))))
   in
     Logic.list_implies (assumptions |> map snd, concl)
-    |> Term.subst_free (op aconv) subst
+    |> Term_Subst.instantiate_frees (TFrees.empty, subst)
     |> Skip_Proof.make_thm thy
   end
 

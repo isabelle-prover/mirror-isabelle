@@ -468,8 +468,8 @@ val destroy_universal_equalities =
       | _ => aux (t1 :: prems) (Term.add_vars t1 zs) t2
     and aux_eq prems zs z t' t1 t2 =
       if not (member (op =) zs z) andalso
-         not (exists_subterm (curry (op =) (Var z)) t') then
-        aux prems zs (Term.subst_free (op aconv) [(Var z, t')] t2)
+         not (exists_subterm (fn Var w => z = w | _ => false) t') then
+        aux prems zs (Term_Subst.instantiate (TVars.empty, Vars.make1 (z, t')) t2)
       else
         aux (t1 :: prems) (Term.add_vars t1 zs) t2
   in aux [] [] end

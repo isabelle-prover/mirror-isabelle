@@ -264,7 +264,7 @@ fun subtype_preprocess ctxt (T, (t, ts)) =
     val preds = Subtype_Predicates.get (Context.Proof ctxt)
     fun matches (p $ _) = AList.defined Term.could_unify preds p
     fun get_match (p $ x) = Option.map (rpair x) (AList.lookup Term.could_unify preds p)
-    fun subst_of (tyco, v as Free (x, repT)) =
+    fun subst_of (tyco, Free (v as (x, repT))) =
       let
         val [(info, _)] = Typedef.get_info ctxt tyco
         val repT' = Logic.varifyT_global (#rep_type info)
@@ -272,8 +272,10 @@ fun subtype_preprocess ctxt (T, (t, ts)) =
         val absT = Envir.subst_type substT (Logic.varifyT_global (#abs_type info))
       in (v, Const (#Rep_name info, absT --> repT) $ Free (x, absT)) end
     val (prems, concl) = strip_imp t
-    val subst = map subst_of (map_filter get_match prems)
-    val t' = Term.subst_free (op aconv) subst
+    val subst =
+      Frees.build (prems |>
+        fold (get_match #> (fn SOME match => Frees.add (subst_of match) | NONE => I)))
+    val t' = Term_Subst.instantiate_frees (TFrees.empty, subst)
      (fold_rev (curry HOLogic.mk_imp) (filter_out matches prems) concl)
   in (T, (t', ts)) end
 
