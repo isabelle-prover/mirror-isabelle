@@ -392,22 +392,20 @@ fun apply_binding thy prob_name orig_parent_fmla target_fmla bindings =
           val frees_monomorphised =
             fold_aterms
               (fn t => fn rest =>
-                 if is_Free t then
-                   let
-                     val (s, ty) = dest_Free t
-                     val ty' =
-                       if ty = dummyT orelse is_polymorphic [ty] then
-                         the (type_of_quantified_var s target_fmla)
-                       else ty
-                   in insert (op =) (t, Free (s, ty')) rest
-                   end
-                 else rest)
+                (case t of
+                  Free (s, ty) =>
+                    let
+                      val ty' =
+                        if ty = dummyT orelse is_polymorphic [ty] then
+                          the (type_of_quantified_var s target_fmla)
+                        else ty
+                    in insert (op =) ((s, ty), (s, ty')) rest end
+                | _ => rest))
               t []
+          val subst = Frees.build (frees_monomorphised |> fold (fn (v, w) => Frees.add (v, Free w)));
       in
-        Term.subst_free (op aconv) frees_monomorphised t
-        |> fold (fn (s, ty) => fn t =>
-                    HOLogic.mk_all (s, ty, t))
-              (map (snd #> dest_Free) frees_monomorphised)
+        Term_Subst.instantiate_frees (TFrees.empty, subst) t
+        |> fold (fn (_, (s, ty)) => fn t => HOLogic.mk_all (s, ty, t)) frees_monomorphised
       end
 
     (*FIXME currently assuming that we're only ever given a single binding each time this is called*)
