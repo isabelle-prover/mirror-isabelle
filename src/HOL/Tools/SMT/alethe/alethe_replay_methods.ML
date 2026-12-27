@@ -380,57 +380,24 @@ fun debug_rule_tac' ctxt verbosity rule str = debug_msg_tac' ctxt verbosity ("Re
 (** Context Extension for Rules **)
 (*We currently do not distinguish between the extension required for each solver. Maybe later
 it will be needed.*)
-type alethe_rule_ext = {rules: (string * alethe_tac_step_args) list}
-
-fun mk_alethe_rule_ext rules : alethe_rule_ext =
-   {rules=rules}
-
-val empty_data = mk_alethe_rule_ext []
-
-fun merge_data ({rules=rules1}:alethe_rule_ext, {rules=rules2}:alethe_rule_ext) : alethe_rule_ext =
-  mk_alethe_rule_ext (AList.merge (op =) (fn _ => true) (rules1, rules2))
 
 structure Data = Generic_Data
 (
-  type T = alethe_rule_ext
-  val empty = empty_data
-  val merge = merge_data
+  type T = (string * alethe_tac_step_args) list
+  val empty = []
+  val merge = AList.merge (op =) (K true)
 )
 
-fun declare_alethe_rule rule tac context =
-  let
-    val {rules} = Data.get context
-  in
-    Data.map
-      (K (mk_alethe_rule_ext (AList.update (op =) (rule, tac) rules)))
-      context
-  end
+fun declare_alethe_rule rule tac = Data.map (AList.update (op =) (rule, tac))
+fun rm_alethe_rule stgy = Data.map (AList.delete (op =) stgy)
 
-fun rm_alethe_rule stgy context =
-  let
-    val {rules} = Data.get context
-  in
-    Data.map
-      (K (mk_alethe_rule_ext (AList.delete (op =) stgy rules)))
-      context
-  end
-
-fun get_alethe_tac rule context =
-  let
-    val {rules} = Data.get context
-  in
-    AList.lookup (op =) rules rule
-  end
+fun get_alethe_tac rule context = AList.lookup (op =) (Data.get context) rule
 
 fun print_alethe_tac context =
-  let
-    val {rules} = Data.get context
-  in
-    rules
-    |> map (fn (a, b) => a ^ "->" ^ @{make_string} b)
-    |> map Pretty.str
-    |> Pretty.big_list "Declared alethe rules:\n"
-  end
+  Data.get context
+  |> map (fn (a, b) => a ^ "->" ^ @{make_string} b)
+  |> map Pretty.str
+  |> Pretty.big_list "Declared alethe rules:\n"
 
 
 (** Tactics for Reconstruction **)
