@@ -206,12 +206,9 @@ in
   fun evaluate ctxt _ _ = try_evaluate ctxt
 end
 
-val rules = [
-  ("rare_rewrite", rare_rewrite),
-  ("evaluate", evaluate)
-]
-
-val _ = Theory.setup (Context.theory_map (
-  fold (uncurry Alethe_Replay_Methods.declare_alethe_rule) rules))
+val _ =
+  Context.>>
+    (fold Alethe_Replay_Methods.add_alethe_rule
+      [("rare_rewrite", rare_rewrite), ("evaluate", evaluate)])
 
 end

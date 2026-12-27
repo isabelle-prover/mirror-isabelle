@@ -12,7 +12,7 @@ sig
      Alethe_Node.tactic_args option -> thm
 
   val cvc5_rule_of : string -> Alethe_Replay_Methods.alethe_rule
-  val choose : Context.generic ->
+  val choose : Proof.context ->
       Alethe_Replay_Methods.alethe_rule ->
         Proof.context ->
           thm list ->
@@ -258,7 +258,7 @@ fun choose _ And = include_args and_rule
   | choose _ Trust = ignore_args trust
   | choose _ Weakening = ignore_args weakening
   | choose ctxt (Other_Rule r) =
-    (case get_alethe_tac r ctxt of
+    (case get_alethe_tac ctxt r of
       NONE => ignore_args hole(*unsupported (string_of_alethe_rule x)*)
     | SOME a => include_step_args a)
   | choose _ Hole = ignore_args hole
@@ -271,7 +271,7 @@ fun with_tracing rule method ctxt prems step_args context_assignment t args =
   let val _ = SMT_Replay_Methods.trace_goal ctxt rule prems step_args t
   in method ctxt prems step_args context_assignment t args end
 
-fun method_for rule ctxt = with_tracing rule (choose (Context.Proof ctxt) (cvc5_rule_of rule)) ctxt
+fun method_for rule ctxt = with_tracing rule (choose ctxt (cvc5_rule_of rule)) ctxt
 
 fun discharge ctxt [thm] t =
   SMT_Replay_Methods.prove ctxt t (fn _ =>

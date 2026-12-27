@@ -185,10 +185,10 @@ sig
   val weakening: alethe_tac
 
   (*Extension to declare new alethe rules*)
-  val declare_alethe_rule: string -> alethe_tac_step_args -> Context.generic -> Context.generic
-  val rm_alethe_rule: string -> Context.generic -> Context.generic
-  val get_alethe_tac: string -> Context.generic -> alethe_tac_step_args option
-  val print_alethe_tac: Context.generic -> Pretty.T
+  val add_alethe_rule: string * alethe_tac_step_args -> Context.generic -> Context.generic
+  val del_alethe_rule: string -> Context.generic -> Context.generic
+  val get_alethe_tac: Proof.context -> string -> alethe_tac_step_args option
+  val print_alethe_tac: Proof.context -> Pretty.T
 
   (*Useful lifting of tactics*)
   val REPEAT_CHANGED: ('a -> tactic) -> 'a -> tactic
@@ -388,13 +388,13 @@ structure Data = Generic_Data
   val merge = AList.merge (op =) (K true)
 )
 
-fun declare_alethe_rule rule tac = Data.map (AList.update (op =) (rule, tac))
-fun rm_alethe_rule stgy = Data.map (AList.delete (op =) stgy)
+val add_alethe_rule = Data.map o AList.update (op =)
+val del_alethe_rule = Data.map o AList.delete (op =)
 
-fun get_alethe_tac rule context = AList.lookup (op =) (Data.get context) rule
+fun get_alethe_tac ctxt = AList.lookup (op =) (Data.get (Context.Proof ctxt))
 
-fun print_alethe_tac context =
-  Data.get context
+fun print_alethe_tac ctxt =
+  Data.get (Context.Proof ctxt)
   |> map (fn (a, b) => a ^ "->" ^ @{make_string} b)
   |> map Pretty.str
   |> Pretty.big_list "Declared alethe rules:\n"

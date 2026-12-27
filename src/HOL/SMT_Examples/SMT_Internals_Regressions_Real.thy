@@ -73,7 +73,7 @@ in
 SOME (Farkas_Coefficients x)
 end
             else NONE)|> @{print}
-  fun rule_tac ctxt t = CVC5_Replay_Methods.choose (Context.the_generic_context ()) rule ctxt prems step_args context_args t args
+  fun rule_tac ctxt t = CVC5_Replay_Methods.choose (Context.the_local_context ()) rule ctxt prems step_args context_args t args
   fun term_to_thm t = rule_tac ctxt t
 
 in
