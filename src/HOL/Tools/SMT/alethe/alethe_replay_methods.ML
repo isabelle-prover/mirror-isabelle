@@ -1614,25 +1614,8 @@ fun qnt_rm_unused ctxt _ t = SMT_Replay_Methods.prove ctxt t (fn _ =>
   )
 
 local
-  fun equiv (tm1, tm2) =
-    pointer_eq (tm1, tm2) orelse
-      (case (tm1, tm2) of
-        (t1 $ u1, t2 $ u2) => equiv (t1, t2) andalso equiv (u1, u2)
-      | (Abs (_, _, t1), Abs (_, _, t2)) => equiv (t1, t2)
-      | (Const (a, _), Const (b, _)) => a = b
-      | (Free (x, _), Free (y, _)) => x = y
-      | (Var ((x, _), _), Var ((y, _), _)) => x = y
-      | (Bound i, Bound j) => i = j
-      | _ => false);
-  fun subst_var_untyped [] = I
-    | subst_var_untyped pairs =
-        let fun substf u =
-              case AList.lookup equiv pairs u of
-                  SOME u' => u'
-                | NONE => (case u of Abs(a,T,t) => Abs(a, T, substf t)
-                                   | t$u' => substf t $ substf u'
-                                   | _ => u)
-        in substf end;
+  fun eq_var (Var ((x, _), _), y) = x = y
+    | eq_var _ = false;
   val to_upper = String.implode o (map Char.toUpper) o String.explode
   fun resolve_and_instantiate_onepoint n1 (i, j: term) insts {context, params, ...} =
     let
@@ -1641,12 +1624,11 @@ local
            Var ((n2, _), _) => if n1 = to_upper n2 then j else i
          | _ => i) (*veriT: j or i; cvc5: only j*)
          |> Term.subst_free (op aconv) insts
-         |> subst_var_untyped (map (fn (x, t) => (Var ((x, 0), @{typ dummy}), Thm.term_of t)) params)
+         |> Term.subst_free eq_var (map (apsnd Thm.term_of) params)
          |> Thm.cterm_of context
 
        val thms = map (Drule.infer_instantiate' context [SOME i])
            @{thms alethe_onepoint2_all alethe_onepoint2_ex}
-
     in
       resolve_tac context thms 1
     end
