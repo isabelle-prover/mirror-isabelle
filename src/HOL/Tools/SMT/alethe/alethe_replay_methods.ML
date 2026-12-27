@@ -1614,20 +1614,20 @@ fun qnt_rm_unused ctxt _ t = SMT_Replay_Methods.prove ctxt t (fn _ =>
   )
 
 local
-  fun aconv_untyped (tm1, tm2) =
+  fun equiv (tm1, tm2) =
     pointer_eq (tm1, tm2) orelse
       (case (tm1, tm2) of
-        (t1 $ u1, t2 $ u2) => aconv_untyped (t1, t2) andalso aconv_untyped (u1, u2)
-      | (Abs (_, _, t1), Abs (_, _, t2)) => aconv_untyped (t1, t2)
+        (t1 $ u1, t2 $ u2) => equiv (t1, t2) andalso equiv (u1, u2)
+      | (Abs (_, _, t1), Abs (_, _, t2)) => equiv (t1, t2)
       | (Const (a, _), Const (b, _)) => a = b
       | (Free (x, _), Free (y, _)) => x = y
-      | (Var ((xi,_), _), Var ((yj,_), _)) => xi = yj
+      | (Var ((x, _), _), Var ((y, _), _)) => x = y
       | (Bound i, Bound j) => i = j
       | _ => false);
   fun subst_var_untyped [] = I
     | subst_var_untyped pairs =
         let fun substf u =
-              case AList.lookup aconv_untyped pairs u of
+              case AList.lookup equiv pairs u of
                   SOME u' => u'
                 | NONE => (case u of Abs(a,T,t) => Abs(a, T, substf t)
                                    | t$u' => substf t $ substf u'
