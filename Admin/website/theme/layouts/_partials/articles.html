@@ -1,0 +1,9 @@
+{{- range .ByDate.Reverse }}
+<article>
+  <h2><a href="{{ .RelPermalink }}">{{ .Title }}</a></h2>
+  <time datetime="{{ .Date }}">{{ .Date.Format "January 2, 2006"}}</time>
+  <p>
+    {{ .Summary }}
+  </p>
+</article>
+{{- end }}
