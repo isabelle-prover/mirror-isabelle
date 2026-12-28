@@ -462,10 +462,10 @@ fun incr_indexes_operation {fixed, Ts, inc, level} =
       val incrT = incr_tvar_same inc;
 
       fun incr lev (Var ((x, i), T)) =
-            Term.combound (Var ((x, i + inc), Ts ---> Same.commit incrT T), lev, n)
+            Term.combound (lev, n) (Var ((x, i + inc), Ts ---> Same.commit incrT T))
         | incr lev (Free (x, T)) =
             if member (op =) fixed x then
-              Term.combound (Free (x, Ts ---> Same.commit incrT T), lev, n)
+              Term.combound (lev, n) (Free (x, Ts ---> Same.commit incrT T))
             else Free (x, incrT T)
         | incr lev (Abs (x, T, t)) =
             (Abs (x, incrT T, Same.commit (incr (lev + 1)) t)

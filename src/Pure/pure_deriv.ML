@@ -644,7 +644,7 @@ fun lift_proof thy gprop inc prems prf =
           val n = length Ts;
           fun incr lev (FV ((x, i), T)) =
                 if i >= 0
-                then Pure_Term.combound (FV ((x, i + inc), FUNs (Ts, Same.commit typ T)), lev, n)
+                then Pure_Term.combound (lev, n) (FV ((x, i + inc), FUNs (Ts, Same.commit typ T)))
                 else raise Same.SAME
             | incr _ (BV _) = raise Same.SAME
             | incr _ (CONST0 _) = raise Same.SAME

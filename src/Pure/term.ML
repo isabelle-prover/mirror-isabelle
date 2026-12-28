@@ -120,7 +120,7 @@ end;
 signature TERM =
 sig
   include PERVASIVE_TERM
-  val combound: term * int * int -> term
+  val combound: int * int -> term -> term
   val unnamed_tvar: int -> indexname * sort
   val get_type_name: typ -> string
   val get_type_args: typ -> typ list
@@ -447,8 +447,9 @@ fun strip_qnt_vars qnt =
 
 
 (*computes t(Bound(n+k-1),...,Bound(n))  *)
-fun combound (t, n, k) =
-    if  k>0  then  combound (t,n+1,k-1) $ (Bound n)  else  t;
+fun combound (n, k) =
+  let fun comb i t = if i < n then t else comb (i - 1) (t $ Bound i)
+  in comb (n + k - 1) end;
 
 (*maps   (f, [t1,...,tn])  to  f(t1,...,tn)*)
 val list_comb : term * term list -> term = Library.foldl (op $);
