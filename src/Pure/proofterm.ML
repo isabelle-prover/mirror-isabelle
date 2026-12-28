@@ -983,10 +983,13 @@ fun rotate_proof Bs Bi' params asms m prf =
     val j = length Bs;
   in
     mk_AbsP (Bs @ [Bi'])
-      (list_combP (prf, map PBound (j downto 1) @
-        [mk_Abst params (mk_AbsP asms
-          (list_combP (list_combt (PBound i, map Bound ((length params - 1) downto 0)),
-            map PBound (((i-m-1) downto 0) @ ((i-1) downto (i-m))))))]))
+      (list_combP (prf, map PBound (j downto 1)) %%
+        (mk_Abst params (mk_AbsP asms
+          (list_combP
+            (list_combP
+              (list_combt (PBound i, map Bound ((length params - 1) downto 0)),
+                map PBound ((i-m-1) downto 0)),
+              map PBound ((i-1) downto (i-m)))))))
   end;
 
 
@@ -995,7 +998,11 @@ fun rotate_proof Bs Bi' params asms m prf =
 fun permute_prems_proof prems' j k prf =
   let val n = length prems' in
     mk_AbsP prems'
-      (list_combP (prf, map PBound ((n-1 downto n-j) @ (k-1 downto 0) @ (n-j-1 downto k))))
+      (list_combP
+        (list_combP
+          (list_combP (prf, map PBound (n-1 downto n-j)),
+            map PBound ((k-1 downto 0))),
+          map PBound ((n-j-1 downto k))))
   end;
 
 
@@ -1088,7 +1095,7 @@ fun mk_asm_prf C i m =
   in all_prf C end;
 
 fun assumption_proof Bs Bi n prf =
-  mk_AbsP Bs (list_combP (prf, map PBound (length Bs - 1 downto 0) @ [mk_asm_prf Bi n ~1]));
+  mk_AbsP Bs (list_combP (prf, map PBound (length Bs - 1 downto 0)) %% mk_asm_prf Bi n ~1);
 
 
 (* composition of object rule with proof state *)
@@ -1097,8 +1104,10 @@ fun flatten_params_proof i j n (Const ("Pure.imp", _) $ A $ B) k =
       AbsP ("H", NONE (*A*), flatten_params_proof (i+1) j n B k)
   | flatten_params_proof i j n (Const ("Pure.all", _) $ Abs (a, T, t)) k =
       Abst (a, NONE (*T*), flatten_params_proof i (j+1) n t k)
-  | flatten_params_proof i j n _ k = list_combP (list_combt (PBound (k+i),
-      map Bound (j-1 downto 0)), map PBound (remove (op =) (i-n) (i-1 downto 0)));
+  | flatten_params_proof i j n _ k =
+      list_combP
+        (list_combt (PBound (k+i), map Bound (j-1 downto 0)),
+          map PBound (remove (op =) (i-n) (i-1 downto 0)));
 
 fun bicompose_proof env smax flatten Bs As A oldAs n m rprf sprf =
   let

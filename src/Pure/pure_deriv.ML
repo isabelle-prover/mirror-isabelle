@@ -600,12 +600,14 @@ fun rotate_proof thy Bs Bi' params asms m prf =
     val j = length Bs;
   in
     Absps (map pure_term Bs @ [pure_term Bi'])
-      (Appps (prf, map BVp (j downto 1) @
-        [Absts (map (fn (x, T) => ((x, 0), pure_type T)) params)
+      (Appp (Appps (prf, map BVp (j downto 1)),
+        Absts (map (fn (x, T) => ((x, 0), pure_type T)) params)
           (Absps (map pure_term asms)
             (Appps
-              (Appts (BVp i, map BV ((length params - 1) downto 0)),
-                map BVp (((i - m - 1) downto 0) @ ((i - 1) downto (i - m))))))]))
+              (Appps
+                (Appts (BVp i, map BV ((length params - 1) downto 0)),
+                  map BVp (((i - m - 1) downto 0))),
+                map BVp (((i - 1) downto (i - m))))))))
   end;
 
 fun permute_prems_proof thy prems' j k prf =
@@ -614,7 +616,11 @@ fun permute_prems_proof thy prems' j k prf =
     val n = length prems';
   in
     Absps (map pure_term prems')
-      (Appps (prf, map BVp ((n - 1 downto n - j) @ (k - 1 downto 0) @ (n - j - 1 downto k))))
+      (Appps
+        (Appps
+          (Appps (prf, map BVp ((n - 1 downto n - j))),
+            map BVp ((k - 1 downto 0))),
+          map BVp ((n - j - 1 downto k))))
   end;
 
 
@@ -711,7 +717,7 @@ fun assumption_proof thy envir Bs Bi n visible prf =
     val normt = pure_term #> Same.commit (norm_term_same cache envir);
   in
     Absps (map normt Bs)
-      (Appps (prf, map BVp (length Bs - 1 downto 0) @ [mk_asm_prf (normt Bi) n ~1]))
+      (Appp (Appps (prf, map BVp (length Bs - 1 downto 0)), mk_asm_prf (normt Bi) n ~1))
     |> norm_proof_cache cache envir visible
   end;
 
