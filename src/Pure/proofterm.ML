@@ -982,10 +982,11 @@ fun rotate_proof Bs Bi' params asms m prf =
     val i = length asms;
     val j = length Bs;
   in
-    mk_AbsP (Bs @ [Bi']) (list_combP (prf, map PBound
-      (j downto 1) @ [mk_Abst params (mk_AbsP asms
-        (list_combP (list_combt (PBound i, map Bound ((length params - 1) downto 0)),
-          map PBound (((i-m-1) downto 0) @ ((i-1) downto (i-m))))))]))
+    mk_AbsP (Bs @ [Bi'])
+      (list_combP (prf, map PBound (j downto 1) @
+        [mk_Abst params (mk_AbsP asms
+          (list_combP (list_combt (PBound i, map Bound ((length params - 1) downto 0)),
+            map PBound (((i-m-1) downto 0) @ ((i-1) downto (i-m))))))]))
   end;
 
 
@@ -1109,8 +1110,8 @@ fun bicompose_proof env smax flatten Bs As A oldAs n m rprf sprf =
     val bs = la - 1 downto 0;
 
     fun proof p =
-      mk_AbsP (map normt (Bs @ As)) (list_combP (sprf,
-        map PBound (lb + la - 1 downto la)) %%
+      mk_AbsP (map normt (Bs @ As))
+        (list_combP (sprf, map PBound (lb + la - 1 downto la)) %%
           list_combP (p,
             (if n > 0 then [mk_asm_prf (the A) n m] else []) @
             (if flatten then map2 (flatten_params_proof 0 0 n) oldAs bs else map PBound bs)));

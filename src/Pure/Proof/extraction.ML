@@ -667,7 +667,7 @@ fun extract thm_vss thy =
                       Proofterm.list_combP
                         (Proofterm.list_combt
                           (PThm (corr_header, make_proof_body corr_prf), vfs_of corr_prop),
-                            map PBound (length shyps - 1 downto 0)) |>
+                          map PBound (length shyps - 1 downto 0)) |>
                       fold_rev Proofterm.forall_intr_proof'
                         (map (get_var_type corr_prop) (vfs_of prop)) |>
                       mkabsp shyps
@@ -777,9 +777,10 @@ fun extract thm_vss thy =
                         ((corr_name thm_name vs', 0), thm_pos) corr_prop
                         (SOME (tvars_of corr_prop));
                     val corr_prf'' =
-                      Proofterm.list_combP (Proofterm.list_combt
-                        (PThm (corr_header, make_proof_body corr_prf), vfs_of corr_prop),
-                             map PBound (length shyps - 1 downto 0)) |>
+                      Proofterm.list_combP
+                        (Proofterm.list_combt
+                          (PThm (corr_header, make_proof_body corr_prf), vfs_of corr_prop),
+                          map PBound (length shyps - 1 downto 0)) |>
                       fold_rev Proofterm.forall_intr_proof'
                         (map (get_var_type corr_prop) (vfs_of prop)) |>
                       mkabsp shyps

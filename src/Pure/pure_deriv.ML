@@ -599,11 +599,13 @@ fun rotate_proof thy Bs Bi' params asms m prf =
     val i = length asms;
     val j = length Bs;
   in
-    Absps (map pure_term Bs @ [pure_term Bi']) (Appps (prf, map BVp
-      (j downto 1) @
-        [Absts (map (fn (x, T) => ((x, 0), pure_type T)) params) (Absps (map pure_term asms)
-          (Appps (Appts (BVp i, map BV ((length params - 1) downto 0)),
-            map BVp (((i - m - 1) downto 0) @ ((i - 1) downto (i - m))))))]))
+    Absps (map pure_term Bs @ [pure_term Bi'])
+      (Appps (prf, map BVp (j downto 1) @
+        [Absts (map (fn (x, T) => ((x, 0), pure_type T)) params)
+          (Absps (map pure_term asms)
+            (Appps
+              (Appts (BVp i, map BV ((length params - 1) downto 0)),
+                map BVp (((i - m - 1) downto 0) @ ((i - 1) downto (i - m))))))]))
   end;
 
 fun permute_prems_proof thy prems' j k prf =
@@ -718,8 +720,9 @@ fun flatten_params_proof i j n (APP (APP (CONST0 "Pure.imp", A), B)) k =
   | flatten_params_proof i j n (APP (CONST1 ("Pure.all", _), ABS (a, T, t))) k =
       Abst (a, T, flatten_params_proof i (j + 1) n t k)
   | flatten_params_proof i j n _ k =
-      Appps (Appts (BVp (k + i),
-        map BV (j - 1 downto 0)), map BVp (remove (op =) (i - n) (i - 1 downto 0)));
+      Appps
+        (Appts (BVp (k + i), map BV (j - 1 downto 0)),
+          map BVp (remove (op =) (i - n) (i - 1 downto 0)));
 
 fun bicompose_proof thy env smax flatten Bs As A oldAs n m visible rprf sprf =
   let
