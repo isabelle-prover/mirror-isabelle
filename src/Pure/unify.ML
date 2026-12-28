@@ -307,7 +307,7 @@ fun make_args _ (_, env, []) = (env, [])   (*frequent case*)
       let
         fun funtype T = binder ---> T;
         val (env', vars) = Envir.genvars name (env, map funtype Ts);
-      in (env', map (fn var => Logic.combound (var, 0, length binder)) vars) end;
+      in (env', map (fn var => Term.combound (var, 0, length binder)) vars) end;
 
 
 (*Abstraction over a list of types*)
@@ -395,13 +395,13 @@ fun matchcopy context vname env0 =
           in
             mc (dest_Var Y)
               ((a, T) :: rbinder, (map (incr_boundvars 1) targs) @ [Bound 0], body,
-                (assign (Abs (a, T, Logic.combound (Y, 0, length Ts + 1))) env', dpairs))
+                (assign (Abs (a, T, Term.combound (Y, 0, length Ts + 1))) env', dpairs))
           end
       | Var (w, _) =>
           (*a flex-flex dpair: make variable for t*)
           let
             val (env', newhd) = Envir.genvar (#1 w) (env, Ts ---> base);
-            val tabs = Logic.combound (newhd, 0, length Ts);
+            val tabs = Term.combound (newhd, 0, length Ts);
             val tsub = list_comb (newhd, targs);
           in Seq.single (assign tabs env', (rbinder, tsub, u) :: dpairs) end
       | _ => matchfun (rev (make_projs (Ts, targs))))

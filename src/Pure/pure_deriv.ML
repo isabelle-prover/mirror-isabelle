@@ -631,9 +631,6 @@ fun incr_indexes_proof inc prf =
     val term = Pure_Logic.subst_term_same typ var;
   in Pure_Logic.map_proof {hyps = false} typ term prf end;
 
-fun combound (t, n, k) =
-  if k > 0 then APP (combound (t, n + 1, k - 1), BV n) else t;
-
 fun lift_proof thy gprop inc prems prf =
   let
     val {pure_type, pure_term} = pure_term_cache thy;
@@ -646,7 +643,8 @@ fun lift_proof thy gprop inc prems prf =
         let
           val n = length Ts;
           fun incr lev (FV ((x, i), T)) =
-                if i >= 0 then combound (FV ((x, i + inc), FUNs (Ts, Same.commit typ T)), lev, n)
+                if i >= 0
+                then Pure_Term.combound (FV ((x, i + inc), FUNs (Ts, Same.commit typ T)), lev, n)
                 else raise Same.SAME
             | incr _ (BV _) = raise Same.SAME
             | incr _ (CONST0 _) = raise Same.SAME
