@@ -84,6 +84,7 @@ sig
   val any_proofs_enabled: unit -> bool
   val comboundt: int * int -> proof -> proof
   val comboundP: int * int -> proof -> proof
+  val comboundP_if: (int -> bool) -> int * int -> proof -> proof
   val list_combt: proof * term list -> proof
   val list_combt': proof * term option list -> proof
   val list_combP: proof * proof list -> proof
@@ -516,6 +517,7 @@ fun (p %> t) = p % SOME t;
 
 val comboundt = Pure_Term.make_combound (fn i => fn p => p %> Bound i);
 val comboundP = Pure_Term.make_combound (fn i => fn p => p %% PBound i);
+fun comboundP_if ok = Pure_Term.make_combound (fn i => fn p => if ok i then p %% PBound i else p);
 
 val list_combt = Library.foldl (op %>);
 val list_combt' = Library.foldl (op %);
@@ -1101,9 +1103,8 @@ fun flatten_params_proof i j n (Const ("Pure.imp", _) $ A $ B) k =
   | flatten_params_proof i j n (Const ("Pure.all", _) $ Abs (a, T, t)) k =
       Abst (a, NONE (*T*), flatten_params_proof i (j+1) n t k)
   | flatten_params_proof i j n _ k =
-      list_combP
-        (comboundt (0, j) (PBound (k + i)),
-          map PBound (remove (op =) (i-n) (i-1 downto 0)));
+      comboundP_if (fn x => x <> i - n) (0, i)
+        (comboundt (0, j) (PBound (k + i)));
 
 fun bicompose_proof env smax flatten Bs As A oldAs n m rprf sprf =
   let

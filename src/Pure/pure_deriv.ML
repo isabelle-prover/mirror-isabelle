@@ -722,9 +722,8 @@ fun flatten_params_proof i j n (APP (APP (CONST0 "Pure.imp", A), B)) k =
   | flatten_params_proof i j n (APP (CONST1 ("Pure.all", _), ABS (a, T, t))) k =
       Abst (a, T, flatten_params_proof i (j + 1) n t k)
   | flatten_params_proof i j n _ k =
-      Appps
-        (Pure_Logic.comboundt (0, j) (BVp (k + i)),
-          map BVp (remove (op =) (i - n) (i - 1 downto 0)));
+      Pure_Logic.comboundp_if (fn x => x <> i - n) (0, i)
+        (Pure_Logic.comboundt (0, j) (BVp (k + i)));
 
 fun bicompose_proof thy env smax flatten Bs As A oldAs n m visible rprf sprf =
   let
