@@ -2268,9 +2268,7 @@ fun assumption opt_ctxt i state =
           raise CONTEXT (msg, [], [], [state], Option.map Context.Proof opt_ctxt);
         val normt = Envir.norm_term env;
         fun pure_proof p = Pure_Deriv.assumption_proof thy' env Bs Bi n [full_prop_of state] p;
-        fun proof p =
-          Proofterm.assumption_proof (map normt Bs) (normt Bi) n p
-          |> not (Envir.is_empty env) ? Proofterm.norm_proof_remove_types env;
+        fun proof p = Proofterm.assumption_proof env Bs Bi n p;
       in
         Thm (deriv_rule1 pure_proof proof der,
          {tags = [],
@@ -2314,7 +2312,7 @@ fun eq_assumption i state =
               val thy = Context.certificate_theory cert
                 handle ERROR msg => raise CONTEXT (msg, [], [], [state], NONE);
             in Pure_Deriv.assumption_proof thy Envir.init Bs Bi (n + 1) [] p end;
-          fun proof p = Proofterm.assumption_proof Bs Bi (n + 1) p;
+          fun proof p = Proofterm.assumption_proof Envir.init Bs Bi (n + 1) p;
         in
           Thm (deriv_rule1 pure_proof proof der,
            {cert = cert,

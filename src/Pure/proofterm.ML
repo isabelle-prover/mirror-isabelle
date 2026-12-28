@@ -132,7 +132,7 @@ sig
   val instantiate: typ TVars.table * term Vars.table -> proof -> proof
   val lift_proof: term -> int -> term list -> proof -> proof
   val incr_indexes: int -> proof -> proof
-  val assumption_proof: term list -> term -> int -> proof -> proof
+  val assumption_proof: Envir.env -> term list -> term -> int -> proof -> proof
   val bicompose_proof: Envir.env -> int -> bool -> term list -> term list -> term option ->
     term list -> int -> int -> proof -> proof -> proof
   val reflexive_axm: proof
@@ -1092,8 +1092,11 @@ fun mk_asm_prf C i m =
       | all_prf t = imp_prf t (~i) m
   in all_prf C end;
 
-fun assumption_proof Bs Bi n prf =
-  mk_AbsP Bs (comboundP (0, length Bs) prf %% mk_asm_prf Bi n ~1);
+fun assumption_proof env Bs Bi n prf =
+  let val normt = Envir.norm_term env in
+    mk_AbsP (map normt Bs) (comboundP (0, length Bs) prf %% mk_asm_prf (normt Bi) n ~1)
+    |> not (Envir.is_empty env) ? norm_proof_remove_types env
+  end;
 
 
 (* composition of object rule with proof state *)
