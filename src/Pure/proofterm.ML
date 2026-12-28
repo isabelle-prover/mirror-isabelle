@@ -983,13 +983,11 @@ fun rotate_proof Bs Bi' params asms m prf =
     val j = length Bs;
   in
     mk_AbsP (Bs @ [Bi'])
-      (list_combP (prf, map PBound (j downto 1)) %%
+      (comboundP (1, j) prf %%
         (mk_Abst params (mk_AbsP asms
-          (list_combP
-            (list_combP
-              (list_combt (PBound i, map Bound ((length params - 1) downto 0)),
-                map PBound ((i-m-1) downto 0)),
-              map PBound ((i-1) downto (i-m)))))))
+          (comboundP (i - m, m)
+            (comboundP (0, i - m)
+              (comboundt (0, length params) (PBound i)))))))
   end;
 
 
@@ -998,11 +996,9 @@ fun rotate_proof Bs Bi' params asms m prf =
 fun permute_prems_proof prems' j k prf =
   let val n = length prems' in
     mk_AbsP prems'
-      (list_combP
-        (list_combP
-          (list_combP (prf, map PBound (n-1 downto n-j)),
-            map PBound ((k-1 downto 0))),
-          map PBound ((n-j-1 downto k))))
+      (comboundP (k, n - j - k)
+        (comboundP (0, k)
+          (comboundP (n - j, j) prf)))
   end;
 
 
@@ -1095,7 +1091,7 @@ fun mk_asm_prf C i m =
   in all_prf C end;
 
 fun assumption_proof Bs Bi n prf =
-  mk_AbsP Bs (list_combP (prf, map PBound (length Bs - 1 downto 0)) %% mk_asm_prf Bi n ~1);
+  mk_AbsP Bs (comboundP (0, length Bs) prf %% mk_asm_prf Bi n ~1);
 
 
 (* composition of object rule with proof state *)
@@ -1106,7 +1102,7 @@ fun flatten_params_proof i j n (Const ("Pure.imp", _) $ A $ B) k =
       Abst (a, NONE (*T*), flatten_params_proof i (j+1) n t k)
   | flatten_params_proof i j n _ k =
       list_combP
-        (list_combt (PBound (k+i), map Bound (j-1 downto 0)),
+        (comboundt (0, j) (PBound (k + i)),
           map PBound (remove (op =) (i-n) (i-1 downto 0)));
 
 fun bicompose_proof env smax flatten Bs As A oldAs n m rprf sprf =
@@ -1120,7 +1116,7 @@ fun bicompose_proof env smax flatten Bs As A oldAs n m rprf sprf =
 
     fun proof p =
       mk_AbsP (map normt (Bs @ As))
-        (list_combP (sprf, map PBound (lb + la - 1 downto la)) %%
+        (comboundP (la, lb) sprf %%
           list_combP (p,
             (if n > 0 then [mk_asm_prf (the A) n m] else []) @
             (if flatten then map2 (flatten_params_proof 0 0 n) oldAs bs else map PBound bs)));
@@ -1665,7 +1661,7 @@ fun guess_name (PThm ({thm_name, ...}, _)) = thm_name
 
 fun mk_var env Ts T =
   let val (env', v) = Envir.genvar "a" (env, rev Ts ---> T)
-  in (list_comb (v, map Bound (length Ts - 1 downto 0)), env') end;
+  in (Term.combound (0, length Ts) v, env') end;
 
 fun mk_tvar S (Envir.Envir {maxidx, tenv, tyenv}) =
   (TVar (("'t", maxidx + 1), S),

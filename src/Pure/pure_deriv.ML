@@ -600,14 +600,12 @@ fun rotate_proof thy Bs Bi' params asms m prf =
     val j = length Bs;
   in
     Absps (map pure_term Bs @ [pure_term Bi'])
-      (Appp (Appps (prf, map BVp (j downto 1)),
+      (Appp (Pure_Logic.comboundp (1, j) prf,
         Absts (map (fn (x, T) => ((x, 0), pure_type T)) params)
           (Absps (map pure_term asms)
-            (Appps
-              (Appps
-                (Appts (BVp i, map BV ((length params - 1) downto 0)),
-                  map BVp (((i - m - 1) downto 0))),
-                map BVp (((i - 1) downto (i - m))))))))
+            (Pure_Logic.comboundp (i - m, m)
+              (Pure_Logic.comboundp (0, i - m)
+                (Pure_Logic.comboundt (0, length params) (BVp i)))))))
   end;
 
 fun permute_prems_proof thy prems' j k prf =
@@ -616,11 +614,9 @@ fun permute_prems_proof thy prems' j k prf =
     val n = length prems';
   in
     Absps (map pure_term prems')
-      (Appps
-        (Appps
-          (Appps (prf, map BVp ((n - 1 downto n - j))),
-            map BVp ((k - 1 downto 0))),
-          map BVp ((n - j - 1 downto k))))
+      (Pure_Logic.comboundp (k, n - j - k)
+        (Pure_Logic.comboundp (0, k)
+          (Pure_Logic.comboundp (n - j, j) prf)))
   end;
 
 
@@ -717,7 +713,7 @@ fun assumption_proof thy envir Bs Bi n visible prf =
     val normt = pure_term #> Same.commit (norm_term_same cache envir);
   in
     Absps (map normt Bs)
-      (Appp (Appps (prf, map BVp (length Bs - 1 downto 0)), mk_asm_prf (normt Bi) n ~1))
+      (Appp (Pure_Logic.comboundp (0, length Bs) prf, mk_asm_prf (normt Bi) n ~1))
     |> norm_proof_cache cache envir visible
   end;
 
@@ -727,7 +723,7 @@ fun flatten_params_proof i j n (APP (APP (CONST0 "Pure.imp", A), B)) k =
       Abst (a, T, flatten_params_proof i (j + 1) n t k)
   | flatten_params_proof i j n _ k =
       Appps
-        (Appts (BVp (k + i), map BV (j - 1 downto 0)),
+        (Pure_Logic.comboundt (0, j) (BVp (k + i)),
           map BVp (remove (op =) (i - n) (i - 1 downto 0)));
 
 fun bicompose_proof thy env smax flatten Bs As A oldAs n m visible rprf sprf =
@@ -742,7 +738,7 @@ fun bicompose_proof thy env smax flatten Bs As A oldAs n m visible rprf sprf =
 
     fun proof p =
       Absps (map normt (Bs @ As))
-        (Appp (Appps (sprf, map BVp (lb + la - 1 downto la)),
+        (Appp (Pure_Logic.comboundp (la, lb) sprf,
           Appps (p,
             (if n > 0 then [mk_asm_prf (pure_term (the A)) n m] else []) @
             (if flatten then map2 (flatten_params_proof 0 0 n o pure_term) oldAs bs else map BVp bs))));
