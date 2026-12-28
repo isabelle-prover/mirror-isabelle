@@ -33,6 +33,9 @@ end;
 signature PURE_LOGIC =
 sig
   include BASIC_PURE_LOGIC
+  val comboundt: int * int -> proof -> proof
+  val comboundp: int * int -> proof -> proof
+  val comboundp_if: (int -> bool) -> int * int -> proof -> proof
   val make_imp: Pure_Term.t -> Pure_Term.t -> Pure_Term.t
   val make_imps: Pure_Term.t list -> Pure_Term.t -> Pure_Term.t
   val make_all: Pure_Name.var * Pure_Term.T -> Pure_Term.t -> Pure_Term.t
@@ -129,6 +132,10 @@ val Absps = fold_rev (fn t => fn prf => Absp (Pure_Name.H, t, prf));
 
 val Appts = Library.foldl Appt;
 val Appps = Library.foldl Appp;
+
+val comboundt = Pure_Term.make_combound (fn i => fn p => Appt (p, BV i));
+val comboundp = Pure_Term.make_combound (fn i => fn p => Appp (p, BVp i));
+fun comboundp_if ok = Pure_Term.make_combound (fn i => fn p => if ok i then Appp (p, BVp i) else p);
 
 fun make_imp A B = APP (APP (CONST0 "Pure.imp", A), B);
 val make_imps = fold_rev make_imp;

@@ -82,9 +82,12 @@ sig
   val get_proofs_level: unit -> int
   val proofs: int Unsynchronized.ref
   val any_proofs_enabled: unit -> bool
-  val proof_combt: proof * term list -> proof
-  val proof_combt': proof * term option list -> proof
-  val proof_combP: proof * proof list -> proof
+  val comboundt: int * int -> proof -> proof
+  val comboundP: int * int -> proof -> proof
+  val comboundP_if: (int -> bool) -> int * int -> proof -> proof
+  val list_combt: proof * term list -> proof
+  val list_combt': proof * term option list -> proof
+  val list_combP: proof * proof list -> proof
   val strip_combt: proof -> proof * term option list
   val strip_combP: proof -> proof * proof list
   val any_head_of: proof -> proof
@@ -129,7 +132,7 @@ sig
   val instantiate: typ TVars.table * term Vars.table -> proof -> proof
   val lift_proof: term -> int -> term list -> proof -> proof
   val incr_indexes: int -> proof -> proof
-  val assumption_proof: term list -> term -> int -> proof -> proof
+  val assumption_proof: Envir.env -> term list -> term -> int -> proof -> proof
   val bicompose_proof: Envir.env -> int -> bool -> term list -> term list -> term option ->
     term list -> int -> int -> proof -> proof -> proof
   val reflexive_axm: proof
@@ -512,9 +515,13 @@ fun any_proofs_enabled () =
 
 fun (p %> t) = p % SOME t;
 
-val proof_combt = Library.foldl (op %>);
-val proof_combt' = Library.foldl (op %);
-val proof_combP = Library.foldl (op %%);
+val comboundt = Pure_Term.make_combound (fn i => fn p => p %> Bound i);
+val comboundP = Pure_Term.make_combound (fn i => fn p => p %% PBound i);
+fun comboundP_if ok = Pure_Term.make_combound (fn i => fn p => if ok i then p %% PBound i else p);
+
+val list_combt = Library.foldl (op %>);
+val list_combt' = Library.foldl (op %);
+val list_combP = Library.foldl (op %%);
 
 fun strip_combt prf =
   let
@@ -977,10 +984,12 @@ fun rotate_proof Bs Bi' params asms m prf =
     val i = length asms;
     val j = length Bs;
   in
-    mk_AbsP (Bs @ [Bi']) (proof_combP (prf, map PBound
-      (j downto 1) @ [mk_Abst params (mk_AbsP asms
-        (proof_combP (proof_combt (PBound i, map Bound ((length params - 1) downto 0)),
-          map PBound (((i-m-1) downto 0) @ ((i-1) downto (i-m))))))]))
+    mk_AbsP (Bs @ [Bi'])
+      (comboundP (1, j) prf %%
+        (mk_Abst params (mk_AbsP asms
+          (comboundP (i - m, m)
+            (comboundP (0, i - m)
+              (comboundt (0, length params) (PBound i)))))))
   end;
 
 
@@ -989,7 +998,9 @@ fun rotate_proof Bs Bi' params asms m prf =
 fun permute_prems_proof prems' j k prf =
   let val n = length prems' in
     mk_AbsP prems'
-      (proof_combP (prf, map PBound ((n-1 downto n-j) @ (k-1 downto 0) @ (n-j-1 downto k))))
+      (comboundP (k, n - j - k)
+        (comboundP (0, k)
+          (comboundP (n - j, j) prf)))
   end;
 
 
@@ -1059,7 +1070,7 @@ fun lift_proof gprop inc prems prf =
       | lift Ts bs i j (Const ("Pure.all", _) $ Abs (a, T, t)) =
           Abst (a, NONE (*T*), lift (T::Ts) (false::bs) i (j + 1) t)
       | lift Ts bs i j _ =
-          proof_combP (Same.commit (proof (rev Ts) 0) prf,
+          list_combP (Same.commit (proof (rev Ts) 0) prf,
             map (fn k => (#3 (fold_rev mk_app bs (i - 1, j - 1, PBound k)))) (i + k - 1 downto i));
   in mk_AbsP prems (lift [] [] 0 0 gprop) end;
 
@@ -1081,8 +1092,11 @@ fun mk_asm_prf C i m =
       | all_prf t = imp_prf t (~i) m
   in all_prf C end;
 
-fun assumption_proof Bs Bi n prf =
-  mk_AbsP Bs (proof_combP (prf, map PBound (length Bs - 1 downto 0) @ [mk_asm_prf Bi n ~1]));
+fun assumption_proof env Bs Bi n prf =
+  let val normt = Envir.norm_term env in
+    mk_AbsP (map normt Bs) (comboundP (0, length Bs) prf %% mk_asm_prf (normt Bi) n ~1)
+    |> not (Envir.is_empty env) ? norm_proof_remove_types env
+  end;
 
 
 (* composition of object rule with proof state *)
@@ -1091,8 +1105,9 @@ fun flatten_params_proof i j n (Const ("Pure.imp", _) $ A $ B) k =
       AbsP ("H", NONE (*A*), flatten_params_proof (i+1) j n B k)
   | flatten_params_proof i j n (Const ("Pure.all", _) $ Abs (a, T, t)) k =
       Abst (a, NONE (*T*), flatten_params_proof i (j+1) n t k)
-  | flatten_params_proof i j n _ k = proof_combP (proof_combt (PBound (k+i),
-      map Bound (j-1 downto 0)), map PBound (remove (op =) (i-n) (i-1 downto 0)));
+  | flatten_params_proof i j n _ k =
+      comboundP_if (fn x => x <> i - n) (0, i)
+        (comboundt (0, j) (PBound (k + i)));
 
 fun bicompose_proof env smax flatten Bs As A oldAs n m rprf sprf =
   let
@@ -1104,9 +1119,9 @@ fun bicompose_proof env smax flatten Bs As A oldAs n m rprf sprf =
     val bs = la - 1 downto 0;
 
     fun proof p =
-      mk_AbsP (map normt (Bs @ As)) (proof_combP (sprf,
-        map PBound (lb + la - 1 downto la)) %%
-          proof_combP (p,
+      mk_AbsP (map normt (Bs @ As))
+        (comboundP (la, lb) sprf %%
+          list_combP (p,
             (if n > 0 then [mk_asm_prf (the A) n m] else []) @
             (if flatten then map2 (flatten_params_proof 0 0 n) oldAs bs else map PBound bs)));
   in
@@ -1128,7 +1143,7 @@ fun of_sort_proof algebra (classrel_proof, arity_proof) hyps =
       if c1 = c2 then prf else classrel_proof (c1, c2) %% prf,
     type_constructor = fn (a, _) => fn dom => fn c =>
       let val Ss = map (map snd) dom and prfs = maps (map fst) dom
-      in proof_combP (arity_proof (a, Ss, c), prfs) end,
+      in list_combP (arity_proof (a, Ss, c), prfs) end,
     type_variable = fn typ => map (fn c => (hyps (typ, c), c)) (Type.sort_of_atyp typ)};
 
 fun unconstrainT_proof algebra sorts_proof (ucontext: Logic.unconstrain_context) =
@@ -1226,7 +1241,7 @@ fun const_proof mk name prop =
     val args = prop_args prop;
     val ({outer_constraints, ...}, prop1) = Logic.unconstrainT [] prop;
     val head = mk (name, prop1, NONE);
-  in proof_combP (proof_combt' (head, args), map PClass outer_constraints) end;
+  in list_combP (list_combt' (head, args), map PClass outer_constraints) end;
 
 val axiom_proof = const_proof PAxm;
 val oracle_proof = const_proof Oracle;
@@ -1650,7 +1665,7 @@ fun guess_name (PThm ({thm_name, ...}, _)) = thm_name
 
 fun mk_var env Ts T =
   let val (env', v) = Envir.genvar "a" (env, rev Ts ---> T)
-  in (list_comb (v, map Bound (length Ts - 1 downto 0)), env') end;
+  in (Term.combound (0, length Ts) v, env') end;
 
 fun mk_tvar S (Envir.Envir {maxidx, tenv, tyenv}) =
   (TVar (("'t", maxidx + 1), S),
@@ -2173,7 +2188,7 @@ fun prepare_thm_proof unconstrain thy sorts_proof
     val argsP =
       if unconstrain then []
       else map PClass (#outer_constraints ucontext) @ map Hyp hyps;
-    val proof2 = proof_combP (proof_combt' (head, argst), argsP);
+    val proof2 = list_combP (list_combt' (head, argst), argsP);
 
     val body2 = {oracles = [], thms = [thm], boxes = boxes1, pure_proof = pure_proof1, proof = proof2};
   in (prop1, PBody body2) end;
