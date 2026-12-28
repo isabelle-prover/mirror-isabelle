@@ -1,0 +1,8 @@
+{{- define "main" }}
+<header>
+  <h1>Category: {{ .Title }}</h1>
+</header>
+<main>
+  {{ partial "articles.html" .RegularPages }}
+</main>
+{{- end }}

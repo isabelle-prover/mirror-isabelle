@@ -6,6 +6,9 @@
       </svg>
       {{ .Parent.Title }}
     </a>
+    {{- range .GetTerms "categories" }}
+      <a href="{{ .RelPermalink }}">{{ .Title }}</a>
+    {{- end }}
     <h1>{{ .Title }}</h1>
     <p>
       by {{ .Params.author }}

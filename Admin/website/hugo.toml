@@ -3,9 +3,19 @@ locale = "en-gb"
 title = "Isabelle"
 relativeURLs = true
 
+[taxonomies]
+category = "categories"
+
+[permalinks.taxonomy]
+categories = "/announcements/categories"
+
+[permalinks.term]
+categories = "/announcements/category/:slug/"
+
+
 [outputs]
 home = [ "html" ]
 page = [ "html" ]
 section = [ "html" ]
-taxonomy = []
-term = []
+taxonomy = [ "html" ]
+term = [ "html" ]

@@ -188,6 +188,9 @@ article {
 article + article { margin-top: 1rem; }
 
 #announcement {
+  a { font-variant-caps: small-caps; }
+  a + a { margin-left: 1rem; }
+
   p {
     display: flex;
     align-items: baseline;

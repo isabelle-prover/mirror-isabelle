@@ -1,0 +1,14 @@
+{{- define "main" }}
+  <header>
+    <h1>Announcements by Category</h1>
+  </header>
+  <main>
+    <ul>
+      {{- range .Pages.ByTitle }}
+        <li>
+          <a href="{{ .RelPermalink }}">{{ .Title }}</a> ({{ len .RegularPages }})
+        </li>
+      {{- end }}
+    </ul>
+  </main>
+{{- end }}
