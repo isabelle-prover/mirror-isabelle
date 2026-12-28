@@ -147,7 +147,7 @@ fun make_ind ({descr, rec_names, rec_rewrites, induct, ...} : Old_Datatype_Aux.i
                 end
             | _ => AbsP ("H", SOME p, prf)))
           (rec_fns ~~ Thm.prems_of thm)
-          (Proofterm.proof_combP
+          (Proofterm.list_combP
             (Thm.reconstruct_proof_of thm', map PBound (length prems - 1 downto 0))));
 
     val r' =
@@ -213,7 +213,7 @@ fun make_casedists ({index, descr, case_name, case_rewrites, exhaust, ...} : Old
             Proofterm.forall_intr_proof' (Logic.varify_global r)
               (AbsP ("H", SOME (Logic.varify_global p), prf)))
           (prems ~~ rs)
-          (Proofterm.proof_combP
+          (Proofterm.list_combP
             (Thm.reconstruct_proof_of thm', map PBound (length prems - 1 downto 0))));
     val prf' =
       Extraction.abs_corr_shyps thy' exhaust []

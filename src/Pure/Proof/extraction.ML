@@ -664,25 +664,25 @@ fun extract thm_vss thy =
                         ((corr_name thm_name vs', 0), thm_pos) corr_prop
                         (SOME (tvars_of corr_prop));
                     val corr_prf' =
-                      Proofterm.proof_combP
-                        (Proofterm.proof_combt
+                      Proofterm.list_combP
+                        (Proofterm.list_combt
                           (PThm (corr_header, make_proof_body corr_prf), vfs_of corr_prop),
                             map PBound (length shyps - 1 downto 0)) |>
                       fold_rev Proofterm.forall_intr_proof'
                         (map (get_var_type corr_prop) (vfs_of prop)) |>
                       mkabsp shyps
                   in
-                    (Proofterm.proof_combP (prf_subst_TVars tye' corr_prf', sprfs),
+                    (Proofterm.list_combP (prf_subst_TVars tye' corr_prf', sprfs),
                       (thm_name, (vs', ((nullt, nullt), (corr_prf, corr_prf')))) :: defs'')
                   end
               | SOME (_, (_, prf')) =>
-                  (Proofterm.proof_combP (prf_subst_TVars tye' prf', sprfs), defs'))
+                  (Proofterm.list_combP (prf_subst_TVars tye' prf', sprfs), defs'))
             | SOME rs => (case find vs' rs of
-                SOME (_, prf') => (Proofterm.proof_combP (prf_subst_TVars tye' prf', sprfs), defs')
+                SOME (_, prf') => (Proofterm.list_combP (prf_subst_TVars tye' prf', sprfs), defs')
               | NONE => error ("corr: no realizer for instance of theorem " ^
                   quote (print_thm_name thm_name) ^ ":\n" ^
                     Syntax.string_of_term ctxt'
-                      (Envir.beta_norm (Proofterm.prop_of (Proofterm.proof_combt (prf0, ts)))))))
+                      (Envir.beta_norm (Proofterm.prop_of (Proofterm.list_combt (prf0, ts)))))))
           end
       | corr d vs ts Ts hs cs _ (prf0 as PAxm (s, prop, SOME Ts')) _ defs =
           let
@@ -692,11 +692,11 @@ fun extract thm_vss thy =
             if etype_of ctxt' vs' [] prop = nullT andalso
               realizes_null vs' prop aconv prop then (prf0, defs)
             else case find vs' (Thm_Name.Table.lookup_list realizers (s, 0)) of
-              SOME (_, prf) => (Proofterm.proof_combP (prf_subst_TVars tye' prf, mk_sprfs cs tye),
+              SOME (_, prf) => (Proofterm.list_combP (prf_subst_TVars tye' prf, mk_sprfs cs tye),
                 defs)
             | NONE => error ("corr: no realizer for instance of axiom " ^
                 quote s ^ ":\n" ^ Syntax.string_of_term ctxt' (Envir.beta_norm
-                  (Proofterm.prop_of (Proofterm.proof_combt (prf0, ts)))))
+                  (Proofterm.prop_of (Proofterm.list_combt (prf0, ts)))))
           end
       | corr d vs ts Ts hs _ _ _ _ defs = error "corr: bad proof"
     and extr d vs ts Ts hs (PBound i) defs = (Bound i, defs)
@@ -777,7 +777,7 @@ fun extract thm_vss thy =
                         ((corr_name thm_name vs', 0), thm_pos) corr_prop
                         (SOME (tvars_of corr_prop));
                     val corr_prf'' =
-                      Proofterm.proof_combP (Proofterm.proof_combt
+                      Proofterm.list_combP (Proofterm.list_combt
                         (PThm (corr_header, make_proof_body corr_prf), vfs_of corr_prop),
                              map PBound (length shyps - 1 downto 0)) |>
                       fold_rev Proofterm.forall_intr_proof'
@@ -793,7 +793,7 @@ fun extract thm_vss thy =
               | NONE => error ("extr: no realizer for instance of theorem " ^
                   quote (print_thm_name thm_name) ^ ":\n" ^
                     Syntax.string_of_term ctxt' (Envir.beta_norm
-                    (Proofterm.prop_of (Proofterm.proof_combt (prf0, ts))))))
+                    (Proofterm.prop_of (Proofterm.list_combt (prf0, ts))))))
           end
       | extr d vs ts Ts hs (prf0 as PAxm (s, prop, SOME Ts')) defs =
           let
@@ -804,7 +804,7 @@ fun extract thm_vss thy =
               SOME (t, _) => (subst_TVars tye' t, defs)
             | NONE => error ("extr: no realizer for instance of axiom " ^
                 quote s ^ ":\n" ^ Syntax.string_of_term ctxt' (Envir.beta_norm
-                  (Proofterm.prop_of (Proofterm.proof_combt (prf0, ts)))))
+                  (Proofterm.prop_of (Proofterm.list_combt (prf0, ts)))))
           end
       | extr d vs ts Ts hs _ defs = error "extr: bad proof";
 
