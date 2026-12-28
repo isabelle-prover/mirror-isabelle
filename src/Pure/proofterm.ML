@@ -82,6 +82,8 @@ sig
   val get_proofs_level: unit -> int
   val proofs: int Unsynchronized.ref
   val any_proofs_enabled: unit -> bool
+  val comboundt: int * int -> proof -> proof
+  val comboundP: int * int -> proof -> proof
   val proof_combt: proof * term list -> proof
   val proof_combt': proof * term option list -> proof
   val proof_combP: proof * proof list -> proof
@@ -511,6 +513,9 @@ fun any_proofs_enabled () =
   in pure_proof_enabled proofs orelse proof_enabled proofs end;
 
 fun (p %> t) = p % SOME t;
+
+val comboundt = Pure_Term.make_combound (fn i => fn p => p %> Bound i);
+val comboundP = Pure_Term.make_combound (fn i => fn p => p %% PBound i);
 
 val proof_combt = Library.foldl (op %>);
 val proof_combt' = Library.foldl (op %);

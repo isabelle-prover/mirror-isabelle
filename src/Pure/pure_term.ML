@@ -41,6 +41,7 @@ sig
   val dummy_pattern: T -> t
   val is_dummy_pattern: t -> bool
   val mk_type: T -> t
+  val make_combound: (int -> 't -> 't) -> int * int -> 't -> 't
   val combound: int * int -> t -> t
   val unnamed_tvar: int -> TV
   val unnamed_tvar0: TV
@@ -127,9 +128,11 @@ fun is_dummy_pattern (CONST1 ("Pure.dummy_pattern", _)) = true
 
 fun mk_type T = CONST1 ("Pure.type", T);
 
-fun combound (n, k) =
-  let fun comb i t = if i < n then t else comb (i - 1) (APP (t, BV i))
-  in comb (n + k - 1) end;
+fun make_combound mk (lev, len) =
+  let fun comb i t = if i < lev then t else comb (i - 1) (mk i t)
+  in comb (lev + len - 1) end;
+
+val combound = make_combound (fn i => fn t => APP (t, BV i));
 
 
 (* quasi-abstract views *)

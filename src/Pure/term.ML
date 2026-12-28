@@ -446,9 +446,7 @@ fun strip_qnt_vars qnt =
   in strip end;
 
 
-fun combound (lev, len) =
-  let fun comb i t = if i < lev then t else comb (i - 1) (t $ Bound i)
-  in comb (lev + len - 1) end;
+val combound = Pure_Term.make_combound (fn i => fn t => t $ Bound i);
 
 (*maps   (f, [t1,...,tn])  to  f(t1,...,tn)*)
 val list_comb : term * term list -> term = Library.foldl (op $);
