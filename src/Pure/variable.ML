@@ -79,7 +79,9 @@ sig
   val importT: thm list -> Proof.context -> (ctyp TVars.table * thm list) * Proof.context
   val import: bool -> thm list -> Proof.context ->
     ((ctyp TVars.table * cterm Vars.table) * thm list) * Proof.context
-  val import_vars: Proof.context -> thm -> thm
+  val import_vars: thm list -> Proof.context ->
+    ((ctyp TVars.table * cterm Vars.table) * thm list) * Proof.context
+  val import_vars_rule: Proof.context -> thm -> thm
   val tradeT: (Proof.context -> thm list -> thm list) -> Proof.context -> thm list -> thm list
   val trade: (Proof.context -> thm list -> thm list) -> Proof.context -> thm list -> thm list
   val dest_abs: term -> Proof.context -> ((string * typ) * term) * Proof.context
@@ -644,8 +646,12 @@ fun import is_open ths ctxt =
     val ths' = map (Thm.instantiate (instT', inst')) ths;
   in (((instT', inst'), ths'), ctxt') end;
 
-fun import_vars ctxt th =
-  let val ((_, [th']), _) = ctxt |> set_body false |> import true [th];
+fun import_vars ths ctxt =
+  let val (res, ctxt') = ctxt |> set_body false |> import true ths;
+  in (res, restore_body ctxt ctxt') end;
+
+fun import_vars_rule ctxt th =
+  let val ((_, [th']), _) = import_vars [th] ctxt
   in th' end;
 
 
