@@ -29,6 +29,8 @@ sig
   val intern: T -> xstring -> string
   val intern_syntax: T -> xstring -> string
   val check_const: Context.generic -> T -> xstring * Position.T list -> term * Position.report list
+  val check_free: string -> unit
+  val check_var: indexname -> unit
   val certify_term: {prop: bool, normalize: bool} -> Context.generic -> Type.tsig -> T ->
     term -> term * typ  (*exception TYPE*)
   val typargs: T -> string * typ -> typ list
@@ -162,8 +164,6 @@ fun check_const context consts (xname, ps) =
 
 (* certify *)
 
-local
-
 fun err msg = raise TYPE (msg, [], []);
 
 fun err_appl context bs t T u U =
@@ -185,8 +185,6 @@ fun check_free x =
 fun check_var (x, i) =
   if Long_Name.is_qualified x orelse i < 0
   then err ("Malformed variable: " ^ quote (Term.string_of_vname (x, i))) else ();
-
-in
 
 fun certify_term {prop, normalize} context tsig consts =
   let
@@ -260,8 +258,6 @@ fun certify_term {prop, normalize} context tsig consts =
         |> check_term
       else check_term t
   end;
-
-end;
 
 
 (* typargs -- view actual const type as instance of declaration *)

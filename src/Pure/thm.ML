@@ -355,11 +355,12 @@ fun rename_tvar (a, i) (Ctyp {cert, T, maxidx = _, sorts = _}) =
   in Ctyp {cert = cert, T = TVar ((a, i), S), maxidx = i, sorts = [S]} end;
 
 fun free (x, Ctyp {cert, T, maxidx, sorts}) =
-  Cterm {cert = cert, t = Free (x, T), T = T, maxidx = maxidx, sorts = sorts};
+ (Consts.check_free x;
+  Cterm {cert = cert, t = Free (x, T), T = T, maxidx = maxidx, sorts = sorts});
 
 fun var ((x, i), Ctyp {cert, T, maxidx, sorts}) =
-  if i < 0 then raise TERM ("var: bad index", [Var ((x, i), T)])
-  else Cterm {cert = cert, t = Var ((x, i), T), T = T, maxidx = Int.max (i, maxidx), sorts = sorts};
+ (Consts.check_var (x, i);
+  Cterm {cert = cert, t = Var ((x, i), T), T = T, maxidx = Int.max (i, maxidx), sorts = sorts});
 
 fun apply
   (cf as Cterm {t = f, T = Type ("fun", [dty, rty]), maxidx = maxidx1, sorts = sorts1, ...})
