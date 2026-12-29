@@ -634,17 +634,16 @@ fun import_terms is_open ts ctxt =
 fun importT ths ctxt =
   let
     val (instT, ctxt') = importT_inst (map Thm.full_prop_of ths) ctxt;
-    val instT' = TVars.map (K (Thm.ctyp_of ctxt')) instT;
+    val instT' = Thm.certify_instT ctxt' instT;
     val ths' = map (Thm.instantiate (instT', Vars.empty)) ths;
   in ((instT', ths'), ctxt') end;
 
 fun import is_open ths ctxt =
   let
-    val ((instT, inst), ctxt') = import_inst is_open (map Thm.full_prop_of ths) ctxt;
-    val instT' = TVars.map (K (Thm.ctyp_of ctxt')) instT;
-    val inst' = Vars.map (K (Thm.cterm_of ctxt')) inst;
-    val ths' = map (Thm.instantiate (instT', inst')) ths;
-  in (((instT', inst'), ths'), ctxt') end;
+    val (insts, ctxt') = import_inst is_open (map Thm.full_prop_of ths) ctxt;
+    val insts' = Thm.certify_insts ctxt' insts;
+    val ths' = map (Thm.instantiate insts') ths;
+  in ((insts', ths'), ctxt') end;
 
 fun import_vars ths ctxt =
   let val (res, ctxt') = ctxt |> set_body false |> import true ths;

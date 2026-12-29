@@ -518,7 +518,6 @@ fun unvarify_global thy th =
     val _ = map Logic.unvarify_global (prop :: Thm.hyps_of th)
       handle TERM (msg, _) => raise THM (msg, 0, [th]);
 
-    val cert = Thm.global_cterm_of thy;
     val certT = Thm.global_ctyp_of thy;
 
     val instT =
@@ -536,7 +535,7 @@ fun unvarify_global thy th =
           (case t of
             Var ((x, i), T) =>
               let val T' = Term_Subst.instantiateT instT T
-              in Vars.add (((x, i), T'), cert (Free ((x, T')))) inst end
+              in Vars.add (((x, i), T'), Thm.free (x, certT T')) inst end
           | _ => inst)));
   in Thm.instantiate (cinstT, cinst) th end;
 
@@ -582,13 +581,14 @@ fun rename_boundvars pat obj th =
 
 fun stripped_sorts thy t =
   let
+    val certT = Thm.global_ctyp_of thy;
+
     val tfrees = TFrees.build_list (TFrees.add_tfrees t);
     val tfrees' = map (fn a => (a, [])) (Name.variant_list [] (map #1 tfrees));
     val recover =
       TVars.build
-        (fold2 (fn (a', S') => fn (a, S) =>
-          TVars.add (((a', 0), S'), Thm.global_ctyp_of thy (TVar ((a, 0), S))))
-        tfrees' tfrees);
+        (fold2 (fn (a', S') => fn (a, S) => TVars.add (((a', 0), S'), certT (TVar ((a, 0), S))))
+          tfrees' tfrees);
     val strip = map (apply2 TFree) (tfrees ~~ tfrees');
     val t' =
       (Term.map_types o Term.map_atyps_same)
@@ -597,10 +597,12 @@ fun stripped_sorts thy t =
 
 fun add_axiom ctxt (b, prop) thy =
   let
+    val certT = Thm.ctyp_of ctxt;
+
     val _ = Sign.no_vars ctxt prop;
     val (strip, recover, prop') = stripped_sorts thy prop;
     val constraints = map (fn (TFree (_, S), T) => (T, S)) strip;
-    val of_sorts = maps (fn (T as TFree (_, S), _) => of_sort (Thm.ctyp_of ctxt T, S)) strip;
+    val of_sorts = maps (fn (T as TFree (_, S), _) => of_sort (certT T, S)) strip;
 
     val thy' = thy
       |> Theory.add_axiom ctxt (b, Logic.list_implies (maps Logic.mk_of_sort constraints, prop'));
