@@ -67,6 +67,12 @@ sig
   val forall_intr_name: string * cterm -> thm -> thm
   val forall_elim_var: int -> thm -> thm
   val forall_elim_vars: int -> thm -> thm
+  val certify_instT_global: theory -> typ TVars.table -> ctyp TVars.table
+  val certify_insts_global: theory ->
+    typ TVars.table * term Vars.table -> ctyp TVars.table * cterm Vars.table
+  val certify_instT: Proof.context -> typ TVars.table -> ctyp TVars.table
+  val certify_insts: Proof.context ->
+    typ TVars.table * term Vars.table -> ctyp TVars.table * cterm Vars.table
   val instantiate_frees: ctyp TFrees.table * cterm Frees.table -> thm -> thm
   val instantiate': ctyp option list -> cterm option list -> thm -> thm
   val forall_intr_frees: thm -> thm
@@ -397,6 +403,17 @@ fun forall_elim_var i th =
   in forall_elim_vars_list vars i th end;
 
 end;
+
+
+(* certify instantiations *)
+
+fun certify_instT_global thy = TVars.map (K (Thm.global_ctyp_of thy));
+fun certify_insts_global thy =
+  apfst (TVars.map (K (Thm.global_ctyp_of thy))) #>
+  apsnd (Vars.map (K (Thm.global_cterm_of thy)));
+
+val certify_instT = certify_instT_global o Proof_Context.theory_of;
+val certify_insts = certify_insts_global o Proof_Context.theory_of;
 
 
 (* instantiate frees *)
