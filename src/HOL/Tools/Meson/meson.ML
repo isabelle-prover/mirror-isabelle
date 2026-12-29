@@ -785,11 +785,9 @@ fun negated_asm_of_head th =
 
 (*Converting one theorem from a disjunction to a meta-level clause*)
 fun make_meta_clause ctxt th =
-  let val (fth, thaw) = Misc_Legacy.freeze_thaw_robust ctxt th
-  in  
-      (zero_var_indexes o Thm.varifyT_global o thaw 0 o 
-       negated_asm_of_head o make_horn resolution_clause_rules) fth
-  end;
+  th |> singleton (Variable.trade_vars
+    (fn _ => map (make_horn resolution_clause_rules #> negated_asm_of_head)) ctxt)
+  |> zero_var_indexes;
 
 fun make_meta_clauses ctxt ths =
     name_thms "MClause#"
