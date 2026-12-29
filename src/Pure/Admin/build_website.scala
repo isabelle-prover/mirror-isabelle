@@ -97,7 +97,6 @@ object Build_Website {
     Isabelle_Tool("build_website", "build Isabelle website from source archive and website repo",
       Scala_Project.here,
       { args =>
-          var release_name = ""
           var target_dir: Option[Path] = None
           var devel = false
           var verbose = false
@@ -106,7 +105,6 @@ object Build_Website {
 Usage: isabelle build_website [OPTIONS] ARCHIVE DIR
 
   Options are:
-    -R RELEASE  explicit release name
     -D DIR      output website in target directory
     -d          devel mode
     -v          verbose
@@ -114,7 +112,6 @@ Usage: isabelle build_website [OPTIONS] ARCHIVE DIR
   Build Isabelle website from source archive (file or URL) and website 
   repository from given directory.
 """,
-        "R:" -> (arg => release_name = arg),
         "D:" -> (arg => target_dir = Some(Path.explode(arg))),
         "d" -> (_ => devel = true),
         "v" -> (_ => verbose = true))
@@ -128,9 +125,7 @@ Usage: isabelle build_website [OPTIONS] ARCHIVE DIR
 
           val progress = new Console_Progress(verbose = verbose || devel)
 
-          val archive =
-            Build_Release.Release_Archive.get(source_archive, rename = release_name,
-              progress = progress)
+          val archive = Build_Release.Release_Archive.get(source_archive, progress = progress)
 
           Isabelle_System.with_tmp_dir("release") { dir =>
             val context = Build_Release.Release_Context(dir, release_name = archive.identifier)
