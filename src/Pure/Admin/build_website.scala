@@ -111,7 +111,7 @@ Usage: isabelle build_website [OPTIONS] ARCHIVE DIR
     -d          devel mode
     -v          verbose
 
-  Build Isabelle website from release archive (file or URL) and website content.
+  Build Isabelle website from source archive (file or URL) and website content from given directory.
 """,
         "R:" -> (arg => release_name = arg),
         "D:" -> (arg => target_dir = Some(Path.explode(arg))),
