@@ -560,8 +560,8 @@ fun strip_thm_body (body as PBody {proof, ...}) =
     PThm (_, Thm_Body {body = body', ...}) => Future.join body'
   | _ => body);
 
-val mk_Abst = fold_rev (fn (x, _: typ) => fn prf => Abst (x, NONE, prf));
-fun mk_AbsP n = funpow n (fn prf => AbsP ("H", NONE, prf));
+fun Abst0 x prf = Abst (x, NONE, prf);
+fun AbsP0 prf = AbsP ("H", NONE, prf);
 
 fun map_proof_same term typ ofclass =
   let
@@ -917,7 +917,7 @@ end;
 
 (* trivial implication *)
 
-val trivial_proof = AbsP ("H", NONE, PBound 0);
+val trivial_proof = AbsP0 (PBound 0);
 
 
 (* implication introduction *)
@@ -984,9 +984,9 @@ fun rotate_proof Bs params asms m prf =
     val i = length asms;
     val j = length Bs;
   in
-    mk_AbsP (j + 1)
+    funpow (j + 1) AbsP0
       (comboundP (1, j) prf %%
-        (mk_Abst params (mk_AbsP i
+        (fold_rev (Abst0 o fst) params (funpow i AbsP0
           (comboundP (i - m, m)
             (comboundP (0, i - m)
               (comboundt (0, length params) (PBound i)))))))
@@ -997,7 +997,7 @@ fun rotate_proof Bs params asms m prf =
 
 fun permute_prems_proof prems' j k prf =
   let val n = length prems' in
-    mk_AbsP n
+    funpow n AbsP0
       (comboundP (k, n - j - k)
         (comboundP (0, k)
           (comboundP (n - j, j) prf)))
@@ -1066,13 +1066,13 @@ fun lift_proof gprop inc prems prf =
       if b then (i - 1, j, p %% PBound i) else (i, j - 1, p %> Bound j);
 
     fun lift Ts bs i j (Const ("Pure.imp", _) $ A $ B) =
-          AbsP ("H", NONE (*A*), lift Ts (true::bs) (i + 1) j B)
+          AbsP0 (*A*) (lift Ts (true::bs) (i + 1) j B)
       | lift Ts bs i j (Const ("Pure.all", _) $ Abs (a, T, t)) =
-          Abst (a, NONE (*T*), lift (T::Ts) (false::bs) i (j + 1) t)
+          Abst0 a (*T*) (lift (T::Ts) (false::bs) i (j + 1) t)
       | lift Ts bs i j _ =
           list_combP (Same.commit (proof (rev Ts) 0) prf,
             map (fn k => (#3 (fold_rev mk_app bs (i - 1, j - 1, PBound k)))) (i + k - 1 downto i));
-  in mk_AbsP k (lift [] [] 0 0 gprop) end;
+  in funpow k AbsP0 (lift [] [] 0 0 gprop) end;
 
 fun incr_indexes i =
   Same.commit
@@ -1086,9 +1086,9 @@ fun incr_indexes i =
 fun mk_asm_prf C i m =
   let
     fun imp_prf _ i 0 = PBound i
-      | imp_prf (Const ("Pure.imp", _) $ A $ B) i m = AbsP ("H", NONE (*A*), imp_prf B (i+1) (m-1))
+      | imp_prf (Const ("Pure.imp", _) $ A $ B) i m = AbsP0 (*A*) (imp_prf B (i+1) (m-1))
       | imp_prf _ i _ = PBound i;
-    fun all_prf (Const ("Pure.all", _) $ Abs (a, T, t)) = Abst (a, NONE (*T*), all_prf t)
+    fun all_prf (Const ("Pure.all", _) $ Abs (a, T, t)) = Abst0 a (*T*) (all_prf t)
       | all_prf t = imp_prf t (~i) m
   in all_prf C end;
 
@@ -1097,7 +1097,7 @@ fun assumption_proof env Bs Bi n prf =
     val normt = Envir.norm_term env;
     val k = length Bs;
   in
-    mk_AbsP k (comboundP (0, k) prf %% mk_asm_prf (normt Bi) n ~1)
+    funpow k AbsP0 (comboundP (0, k) prf %% mk_asm_prf (normt Bi) n ~1)
     |> not (Envir.is_empty env) ? norm_proof_remove_types env
   end;
 
@@ -1105,9 +1105,9 @@ fun assumption_proof env Bs Bi n prf =
 (* composition of object rule with proof state *)
 
 fun flatten_params_proof i j n (Const ("Pure.imp", _) $ A $ B) k =
-      AbsP ("H", NONE (*A*), flatten_params_proof (i+1) j n B k)
+      AbsP0 (*A*) (flatten_params_proof (i+1) j n B k)
   | flatten_params_proof i j n (Const ("Pure.all", _) $ Abs (a, T, t)) k =
-      Abst (a, NONE (*T*), flatten_params_proof i (j+1) n t k)
+      Abst0 a (*T*) (flatten_params_proof i (j+1) n t k)
   | flatten_params_proof i j n _ k =
       comboundP_if (fn x => x <> i - n) (0, i)
         (comboundt (0, j) (PBound (k + i)));
@@ -1121,7 +1121,7 @@ fun bicompose_proof env smax flatten Bs As A oldAs n m rprf sprf =
     val bs = la - 1 downto 0;
 
     fun proof p =
-      mk_AbsP (la + lb)
+      funpow (la + lb) AbsP0
         (comboundP (la, lb) sprf %%
           list_combP (p,
             (if n > 0 then [mk_asm_prf (the A) n m] else []) @
