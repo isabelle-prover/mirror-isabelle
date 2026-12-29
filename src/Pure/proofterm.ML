@@ -126,7 +126,7 @@ sig
   val forall_intr_proof': term -> proof -> proof
   val varifyT_proof: ((string * sort) * (indexname * sort)) list -> proof -> proof
   val legacy_freezeT: term -> proof -> proof
-  val rotate_proof: term list -> term -> (string * typ) list -> term list -> int -> proof -> proof
+  val rotate_proof: term list -> (string * typ) list -> term list -> int -> proof -> proof
   val permute_prems_proof: term list -> int -> int -> proof -> proof
   val generalize_proof: Names.set * Names.set -> int -> term -> proof -> proof
   val instantiate: typ TVars.table * term Vars.table -> proof -> proof
@@ -561,7 +561,7 @@ fun strip_thm_body (body as PBody {proof, ...}) =
   | _ => body);
 
 val mk_Abst = fold_rev (fn (x, _: typ) => fn prf => Abst (x, NONE, prf));
-val mk_AbsP = fold_rev (fn _: term => fn prf => AbsP ("H", NONE, prf));
+fun mk_AbsP n = funpow n (fn prf => AbsP ("H", NONE, prf));
 
 fun map_proof_same term typ ofclass =
   let
@@ -979,14 +979,14 @@ fun legacy_freezeT t prf =
 
 (* rotate assumptions *)
 
-fun rotate_proof Bs Bi' params asms m prf =
+fun rotate_proof Bs params asms m prf =
   let
     val i = length asms;
     val j = length Bs;
   in
-    mk_AbsP (Bs @ [Bi'])
+    mk_AbsP (j + 1)
       (comboundP (1, j) prf %%
-        (mk_Abst params (mk_AbsP asms
+        (mk_Abst params (mk_AbsP i
           (comboundP (i - m, m)
             (comboundP (0, i - m)
               (comboundt (0, length params) (PBound i)))))))
@@ -997,7 +997,7 @@ fun rotate_proof Bs Bi' params asms m prf =
 
 fun permute_prems_proof prems' j k prf =
   let val n = length prems' in
-    mk_AbsP prems'
+    mk_AbsP n
       (comboundP (k, n - j - k)
         (comboundP (0, k)
           (comboundP (n - j, j) prf)))
@@ -1072,7 +1072,7 @@ fun lift_proof gprop inc prems prf =
       | lift Ts bs i j _ =
           list_combP (Same.commit (proof (rev Ts) 0) prf,
             map (fn k => (#3 (fold_rev mk_app bs (i - 1, j - 1, PBound k)))) (i + k - 1 downto i));
-  in mk_AbsP prems (lift [] [] 0 0 gprop) end;
+  in mk_AbsP k (lift [] [] 0 0 gprop) end;
 
 fun incr_indexes i =
   Same.commit
@@ -1093,8 +1093,11 @@ fun mk_asm_prf C i m =
   in all_prf C end;
 
 fun assumption_proof env Bs Bi n prf =
-  let val normt = Envir.norm_term env in
-    mk_AbsP (map normt Bs) (comboundP (0, length Bs) prf %% mk_asm_prf (normt Bi) n ~1)
+  let
+    val normt = Envir.norm_term env;
+    val k = length Bs;
+  in
+    mk_AbsP k (comboundP (0, k) prf %% mk_asm_prf (normt Bi) n ~1)
     |> not (Envir.is_empty env) ? norm_proof_remove_types env
   end;
 
@@ -1111,7 +1114,6 @@ fun flatten_params_proof i j n (Const ("Pure.imp", _) $ A $ B) k =
 
 fun bicompose_proof env smax flatten Bs As A oldAs n m rprf sprf =
   let
-    val normt = Envir.norm_term env;
     val normp = norm_proof_remove_types env;
 
     val lb = length Bs;
@@ -1119,7 +1121,7 @@ fun bicompose_proof env smax flatten Bs As A oldAs n m rprf sprf =
     val bs = la - 1 downto 0;
 
     fun proof p =
-      mk_AbsP (map normt (Bs @ As))
+      mk_AbsP (la + lb)
         (comboundP (la, lb) sprf %%
           list_combP (p,
             (if n > 0 then [mk_asm_prf (the A) n m] else []) @

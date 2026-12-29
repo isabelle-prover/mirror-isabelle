@@ -2350,7 +2350,7 @@ fun rotate_rule k i state =
         val thy = Context.certificate_theory cert
           handle ERROR msg => raise CONTEXT (msg, [], [], [state], NONE);
       in Pure_Deriv.rotate_proof thy Bs Bi' params asms m p end;
-    fun proof p = Proofterm.rotate_proof Bs Bi' params asms m p;
+    fun proof p = Proofterm.rotate_proof Bs params asms m p;
   in
     Thm (deriv_rule1 pure_proof proof der,
      {cert = cert,
