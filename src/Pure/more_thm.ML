@@ -515,7 +515,7 @@ fun forall_intr_frees th =
 fun unvarify_global thy th =
   let
     val prop = Thm.full_prop_of th;
-    val _ = map Logic.unvarify_global (prop :: Thm.hyps_of th)
+    val _ = List.app (ignore o Logic.unvarify_global) (prop :: Thm.hyps_of th)
       handle TERM (msg, _) => raise THM (msg, 0, [th]);
 
     val certT = Thm.global_ctyp_of thy;
