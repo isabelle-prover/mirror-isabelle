@@ -216,12 +216,18 @@ fun typ_of (Ctyp {T, ...}) = T;
 
 fun maxidx_of_ctyp (Ctyp {maxidx, ...}) = maxidx;
 
-fun global_ctyp_of thy raw_T =
+fun global_ctyp_of thy =
   let
-    val T = Sign.certify_typ thy raw_T;
-    val maxidx = Term.maxidx_of_typ T;
-    val sorts = Sorts.insert_typ T [];
-  in Ctyp {cert = Context.Certificate thy, T = T, maxidx = maxidx, sorts = sorts} end;
+    val cert = Context.Certificate thy;
+    val certify = Sign.certify_typ thy;
+  in
+    fn raw_T =>
+      let
+        val T = certify raw_T;
+        val maxidx = Term.maxidx_of_typ T;
+        val sorts = Sorts.insert_typ T [];
+      in Ctyp {cert = cert, T = T, maxidx = maxidx, sorts = sorts} end
+  end;
 
 val ctyp_of = global_ctyp_of o Proof_Context.theory_of;
 
@@ -276,12 +282,18 @@ fun ctyp_of_cterm (Cterm {cert, T, maxidx, sorts, ...}) =
 
 fun maxidx_of_cterm (Cterm {maxidx, ...}) = maxidx;
 
-fun global_cterm_of thy tm =
+fun global_cterm_of thy =
   let
-    val (t, T) = Sign.certify_term thy tm;
-    val maxidx = Term.maxidx_of_term t;
-    val sorts = Sorts.insert_term t [];
-  in Cterm {cert = Context.Certificate thy, t = t, T = T, maxidx = maxidx, sorts = sorts} end;
+    val cert = Context.Certificate thy;
+    val certify = Sign.certify_term thy;
+  in
+    fn tm =>
+      let
+        val (t, T) = certify tm;
+        val maxidx = Term.maxidx_of_term t;
+        val sorts = Sorts.insert_term t [];
+      in Cterm {cert = cert, t = t, T = T, maxidx = maxidx, sorts = sorts} end
+  end;
 
 val cterm_of = global_cterm_of o Proof_Context.theory_of;
 
