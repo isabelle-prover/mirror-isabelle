@@ -1992,12 +1992,12 @@ fun helper_facts_of_sym_table ctxt format type_enc lam_trans completish sym_tab 
 (* Type Classes Present in the Axiom or Conjecture Clauses     *)
 (***************************************************************)
 
-fun add_classes (cls, cset) = fold (fold Symtab.insert_set) cls cset
+fun add_classes (cls, cset) = fold (fold Symset.insert) cls cset
 
 fun classes_of_terms get_Ts =
   map (map snd o get_Ts)
-  #> List.foldl add_classes Symtab.empty #> Symtab.delete_safe class_of_types
-  #> Symtab.keys
+  #> List.foldl add_classes Symset.empty #> Symset.remove class_of_types
+  #> Symset.dest
 
 val tfree_classes_of_terms = classes_of_terms Misc_Legacy.term_tfrees
 val tvar_classes_of_terms = classes_of_terms Misc_Legacy.term_tvars
