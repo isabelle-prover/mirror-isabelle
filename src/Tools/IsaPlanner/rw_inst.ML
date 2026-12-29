@@ -100,10 +100,9 @@ variables *)
 fun mk_renamings ctxt tgt rule_inst =
   let
     val rule_conds = Thm.prems_of rule_inst;
-    val (_, cond_vs) =
-      fold (fn t => fn (tyvs, vs) =>
-        (union (op =) (Misc_Legacy.term_tvars t) tyvs,
-         union (op =) (map Term.dest_Var (Misc_Legacy.term_vars t)) vs)) rule_conds ([], []);
+    val cond_vs =
+      fold (fn t => fn vs =>
+        union (op =) (map Term.dest_Var (Misc_Legacy.term_vars t)) vs) rule_conds [];
     val termvars = map Term.dest_Var (Misc_Legacy.term_vars tgt);
     val vars_to_fix = union (op =) termvars cond_vs;
     val ys = IsaND.variant_names ctxt (tgt :: rule_conds) (map (fst o fst) vars_to_fix);
