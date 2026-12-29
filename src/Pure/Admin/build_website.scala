@@ -16,7 +16,7 @@ object Build_Website {
   }
 
   def build_website(
-    website_dir: Path,
+    website_repo: Path,
     context: Build_Release.Release_Context,
     target_dir: Option[Path] = None,
     devel: Boolean = false,
@@ -32,7 +32,7 @@ object Build_Website {
 
       val project = Hugo.project(dir + Path.basic("hugo"))
       project.init(Path.explode("$ISABELLE_HOME/Admin/website"), symlinks = devel)
-      project.init(website_dir, symlinks = devel)
+      project.init(website_repo, symlinks = devel)
 
 
       /* website data */
@@ -94,7 +94,7 @@ object Build_Website {
   /* Isabelle tool wrapper */
 
   val isabelle_tool =
-    Isabelle_Tool("build_website", "build Isabelle website from source archive and content",
+    Isabelle_Tool("build_website", "build Isabelle website from source archive and website repo",
       Scala_Project.here,
       { args =>
           var release_name = ""
@@ -111,7 +111,8 @@ Usage: isabelle build_website [OPTIONS] ARCHIVE DIR
     -d          devel mode
     -v          verbose
 
-  Build Isabelle website from source archive (file or URL) and website content from given directory.
+  Build Isabelle website from source archive (file or URL) and website 
+  repository from given directory.
 """,
         "R:" -> (arg => release_name = arg),
         "D:" -> (arg => target_dir = Some(Path.explode(arg))),
@@ -119,7 +120,7 @@ Usage: isabelle build_website [OPTIONS] ARCHIVE DIR
         "v" -> (_ => verbose = true))
 
           val more_args = getopts(args)
-          val (source_archive, website_dir) =
+          val (source_archive, website_repo) =
             more_args match {
               case archive :: dir :: Nil => (archive, Path.explode(dir))
               case _ => getopts.usage()
@@ -135,7 +136,7 @@ Usage: isabelle build_website [OPTIONS] ARCHIVE DIR
             val context = Build_Release.Release_Context(dir, release_name = archive.identifier)
             Isabelle_System.make_directory(context.dist_dir)
             Build_Release.use_release_archive(context, archive)
-            build_website(website_dir, context, target_dir = target_dir, devel = devel,
+            build_website(website_repo, context, target_dir = target_dir, devel = devel,
               progress = progress)
           }
       })
