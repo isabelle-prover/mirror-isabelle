@@ -33,7 +33,7 @@ fun unoverload_def name_opt thm thy =
     val vars = Term.add_vars rhs_with' []
     val rhs_abs = fold (Var #> Term.lambda) vars rhs_with'
 
-    val ([rhs_abs'], ctxt') = Variable.importT_terms [rhs_abs] ctxt
+    val (rhs_abs', ctxt') = yield_singleton Variable.importT_terms rhs_abs ctxt
     val (with_const, thy') = Sign.declare_const_global
       ((binding_with, Term.fastype_of rhs_abs'), NoSyn)
       thy
