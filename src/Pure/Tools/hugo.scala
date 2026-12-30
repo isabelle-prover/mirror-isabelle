@@ -68,11 +68,12 @@ object Hugo {
 
     val theme_dir: Path = dir + Path.make(List("themes", theme))
     val data_dir: Path = dir + Path.basic("data")
+    val assets_dir: Path = dir + Path.basic("assets")
     val static_dir: Path = dir + Path.basic("static")
     val content_dir: Path = dir + Path.basic("content")
 
     def init(site_dir: Path, symlinks: Boolean): Unit = {
-      Isabelle_System.make_directory(dir)
+      Isabelle_System.make_directory(assets_dir)
       Isabelle_System.make_directory(theme_dir.dir)
 
       val config_file = site_dir + Path.basic("hugo").ext("toml")
