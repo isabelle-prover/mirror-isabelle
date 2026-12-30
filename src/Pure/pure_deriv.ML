@@ -59,7 +59,6 @@ sig
     Pure_Logic.proof -> Pure_Logic.proof
   val varifyT_proof: ((string * sort) * (Pure_Name.var * sort)) list ->
     Pure_Logic.proof -> Pure_Logic.proof
-  val legacy_freezeT_proof: term -> Pure_Logic.proof -> Pure_Logic.proof
   val rotate_proof: theory -> term list -> term -> (string * typ) list ->
     term list -> int -> Pure_Logic.proof -> Pure_Logic.proof
   val permute_prems_proof: theory -> term list -> int -> int -> Pure_Logic.proof -> Pure_Logic.proof
@@ -580,15 +579,6 @@ fun varifyT_proof names prf =
             NONE => raise Same.SAME
           | SOME w => TV w)));
     in Pure_Logic.map_proof_types {hyps = false} typ prf end;
-
-fun legacy_freezeT_proof t prf =
-  (case Type.legacy_freezeT t of
-    NONE => prf
-  | SOME f =>
-      let
-        val tvar = Sign.pure_type_of o Same.function f;
-        val typ = Pure_Types.apply_unsynchronized_cache (Pure_Logic.subst_type_same tvar);
-      in Pure_Logic.map_proof_types {hyps = false} typ prf end);
 
 
 (* permutations *)

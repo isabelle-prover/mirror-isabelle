@@ -182,7 +182,6 @@ sig
   val unconstrainT: thm -> thm
   val varifyT_global': TFrees.set -> thm -> ((string * sort) * (indexname * sort)) list * thm
   val varifyT_global: thm -> thm
-  val legacy_freezeT: thm -> thm
   val plain_prop_of: thm -> term
   val get_pure_proof_serials: theory -> serial list
   val get_pure_proof: theory -> serial ->
@@ -2137,26 +2136,6 @@ fun varifyT_global' fixed (Thm (der, {cert, maxidx, constraints, shyps, hyps, tp
   end;
 
 val varifyT_global = #2 o varifyT_global' TFrees.empty;
-
-(*Replace all TVars by TFrees that are often new*)
-fun legacy_freezeT (Thm (der, {cert, constraints, shyps, hyps, tpairs, prop, ...})) =
-  let
-    val prop1 = attach_tpairs tpairs prop;
-    val prop2 = Type.legacy_freeze prop1;
-    val (ts, prop3) = Logic.strip_prems (length tpairs, [], prop2);
-    fun pure_proof p = Pure_Deriv.legacy_freezeT_proof prop1 p;
-    fun proof p = Proofterm.legacy_freezeT prop1 p;
-  in
-    Thm (deriv_rule1 pure_proof proof der,
-     {cert = cert,
-      tags = [],
-      maxidx = maxidx_of_term prop2,
-      constraints = constraints,
-      shyps = shyps,
-      hyps = hyps,
-      tpairs = rev (map Logic.dest_equals ts),
-      prop = prop3})
-  end;
 
 fun plain_prop_of raw_thm =
   let

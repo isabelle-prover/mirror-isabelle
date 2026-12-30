@@ -111,7 +111,7 @@ type session_statistics =
 
 fun session_statistics theories : session_statistics =
   let
-    val theories_member = Symtab.defined (Symtab.make_set theories) o Context.theory_long_name;
+    val theories_member = Symset.member (Symset.make theories) o Context.theory_long_name;
 
     val context_thys =
       #contexts (Context.finish_tracing ())

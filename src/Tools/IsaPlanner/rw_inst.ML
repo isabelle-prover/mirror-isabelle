@@ -110,7 +110,7 @@ fun mk_renamings ctxt tgt rule_inst =
 
 (* make a new fresh typefree instantiation for the given tvar *)
 fun new_tfree (tv as (ix,sort)) (pairs, used) =
-  let val v = singleton (Name.variant_list used) (string_of_indexname ix)
+  let val v = singleton (Name.variant_list used) (fst ix)
   in (((ix, sort), TFree(v,sort))::pairs, v::used) end;
 
 

@@ -1047,7 +1047,8 @@ fun cert_of_abs ctxt tyco c raw_abs_thm =
     val _ = if c = const_abs_eqn thy abs_thm then ()
       else error ("Wrong head of abstract code equation,\nexpected constant "
         ^ string_of_const thy c ^ "\n" ^ Thm.string_of_thm_global thy abs_thm);
-  in Abstract (Thm.legacy_freezeT abs_thm, tyco) end;
+    val ((_, [abs_thm']), _) = Variable.importT [abs_thm] ctxt;
+  in Abstract (abs_thm', tyco) end;
 
 fun constrain_cert_thm thy sorts cert_thm =
   let

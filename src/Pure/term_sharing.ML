@@ -23,8 +23,8 @@ fun init thy =
     val tycon = perhaps (Option.map #1 o Name_Space.lookup_key types);
     val const = perhaps (Consts.get_const_name (Sign.consts_of thy));
 
-    val typs = Unsynchronized.ref (Typtab.empty: Typtab.set);
-    val terms = Unsynchronized.ref (Syntax_Termtab.empty: Syntax_Termtab.set);
+    val typs = Unsynchronized.ref (Typtab.empty: unit Typtab.table);
+    val terms = Unsynchronized.ref (Syntax_Termtab.empty: unit Syntax_Termtab.table);
 
     fun typ T =
       (case Typtab.lookup_key (! typs) T of
@@ -36,7 +36,7 @@ fun init thy =
                 Type (a, Ts) => Type (tycon a, map typ Ts)
               | TFree (a, S) => TFree (a, map class S)
               | TVar (a, S) => TVar (a, map class S));
-            val _ = Unsynchronized.change typs (Typtab.insert_set T');
+            val _ = Unsynchronized.change typs (Typtab.default (T', ()));
           in T' end);
 
     fun term tm =
@@ -52,7 +52,7 @@ fun init thy =
               | Bound i => Bound i
               | Abs (x, T, t) => Abs (x, typ T, term t)
               | t $ u => term t $ term u);
-            val _ = Unsynchronized.change terms (Syntax_Termtab.insert_set tm');
+            val _ = Unsynchronized.change terms (Syntax_Termtab.default (tm', ()));
           in tm' end);
 
     fun check eq f x =

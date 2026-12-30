@@ -37,14 +37,6 @@ fun mk_minimal_simpset ctxt =
   |> Simplifier.set_subgoaler asm_simp_tac
   |> Simplifier.set_mksimps (mksimps [])
 
-fun atomize_thm ctxt thm =
-  let
-    val thm' = Thm.legacy_freezeT (Thm.forall_intr_vars thm) (* FIXME/TODO: is this proper Isar-technology? no! *)
-    val thm'' = Object_Logic.atomize ctxt (Thm.cprop_of thm')
-  in
-    @{thm equal_elim_rule1} OF [thm'', thm']
-  end
-
 
 
 (*** Regularize Tactic ***)
@@ -690,6 +682,17 @@ fun partiality_descend_tac ctxt simps =
 
 (** lifting as a tactic **)
 
+(*map "?'a.i" to "'a", unless already used*)
+fun adhoc_importT ctxt thm =
+  let
+    val tvars0 = TVars.build (thm |> Thm.fold_terms {hyps = true} TVars.add_tvars)
+    val used0 = Name.build_context (thm |> Thm.fold_terms {hyps = true} Term.declare_tfree_names)
+    val (_, instT) =
+      TVars.fold (fn (((a, i), S), _) => fn (used, tvars) =>
+        let val (b, used') = Name.variant a used
+        in (used', TVars.add (((a, i), S), Thm.ctyp_of ctxt (TFree (b, S))) tvars) end)
+      tvars0 (used0, TVars.empty)
+  in Thm.instantiate (instT, Vars.empty) thm end
 
 (* the tactic leaves three subgoals to be proved *)
 fun lift_procedure_tac ctxt simps rthm =
@@ -707,7 +710,9 @@ fun lift_procedure_tac ctxt simps rthm =
           rthm |> full_simplify simpset
                |> Drule.eta_contraction_rule
                |> Thm.forall_intr_frees
-               |> atomize_thm ctxt
+               |> Thm.forall_intr_vars
+               |> adhoc_importT ctxt
+               |> Conv.fconv_rule (Object_Logic.atomize ctxt)
 
         val rule = procedure_inst ctxt (Thm.prop_of rthm') goal
       in

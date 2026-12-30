@@ -110,7 +110,7 @@ fun add_fact_lines ctxt (input_facts : Try0.xref Try0.facts) (output_facts : Try
   let
     val inputs = dest_facts ctxt input_facts
     val outputs = dest_facts ctxt output_facts
-    fun make_names facts = Symtab.build (fold (fn (_, _, name) => Symtab.insert_set name) facts)
+    fun make_names facts = Symset.build (fold (fn (_, _, name) => Symset.insert name) facts)
     val input_names = make_names inputs
     val output_names = make_names outputs
     fun add_fact_line marks (class, kind, name) bytes =
@@ -121,9 +121,9 @@ fun add_fact_lines ctxt (input_facts : Try0.xref Try0.facts) (output_facts : Try
       |> Bytes.add name
       |> Bytes.add "\n"
     fun add_output_line (fact as (_, _, name)) =
-      add_fact_line (if Symtab.defined input_names name then "in out " else "-  out ") fact
+      add_fact_line (if Symset.member input_names name then "in out " else "-  out ") fact
     fun add_removed_input_line (fact as (_, _, name)) =
-      if Symtab.defined output_names name then I else add_fact_line "in -   " fact
+      if Symset.member output_names name then I else add_fact_line "in -   " fact
   in
     bytes
     |> fold add_output_line outputs
