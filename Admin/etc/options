@@ -2,6 +2,9 @@
 
 section "Admin tools"
 
+option isabelle_website_dir : string = "/p/home/isabelle/website"
+  -- "webspace for Isabelle website"
+
 option isabelle_components_server : string = "lxbroy10.in.tum.de"
   -- "user@host for SSH connection"
 
