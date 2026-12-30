@@ -125,7 +125,6 @@ sig
   val forall_intr_proof: string * term -> typ option -> proof -> proof
   val forall_intr_proof': term -> proof -> proof
   val varifyT_proof: ((string * sort) * (indexname * sort)) list -> proof -> proof
-  val legacy_freezeT: term -> proof -> proof
   val rotate_proof: term list -> (string * typ) list -> term list -> int -> proof -> proof
   val permute_prems_proof: term list -> int -> int -> proof -> proof
   val generalize_proof: Names.set * Names.set -> int -> term -> proof -> proof
@@ -965,16 +964,6 @@ fun varifyT_proof names prf =
               | SOME w => TVar w)
             | _ => raise Same.SAME);
     in Same.commit (map_proof_types_same typ) prf end;
-
-
-(* freeze *)
-
-fun legacy_freezeT t prf =
-  (case Type.legacy_freezeT t of
-    NONE => prf
-  | SOME f =>
-      let val frzT = map_type_tvar (Same.function f)
-      in map_proof_terms (map_types frzT) frzT prf end);
 
 
 (* rotate assumptions *)
