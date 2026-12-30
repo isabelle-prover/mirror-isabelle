@@ -212,13 +212,26 @@ fun has_conns bs =
 
 (**** Clause handling ****)
 
-fun literals \<^Const_>\<open>Trueprop for P\<close> = literals P
-  | literals \<^Const_>\<open>disj for P Q\<close> = literals P @ literals Q
-  | literals \<^Const_>\<open>Not for P\<close> = [(false,P)]
-  | literals P = [(true,P)];
+local
+
+fun add_literals \<^Const_>\<open>disj for P Q\<close> lits = add_literals Q (add_literals P lits)
+  | add_literals \<^Const_>\<open>Not for P\<close> lits = (false, P) :: lits
+  | add_literals P lits = (true, P) :: lits;
+
+fun count_literals \<^Const_>\<open>disj for P Q\<close> n = count_literals Q (count_literals P n)
+  | count_literals _ n = n + 1;
+
+in
+
+(*the literals of a clause, in reverse order*)
+fun literals \<^Const_>\<open>Trueprop for P\<close> = add_literals P []
+  | literals P = [(true, P)];
 
 (*number of literals in a term*)
-val nliterals = length o literals;
+fun nliterals \<^Const_>\<open>Trueprop for P\<close> = count_literals P 0
+  | nliterals _ = 1;
+
+end;
 
 
 (*** Tautology Checking ***)
