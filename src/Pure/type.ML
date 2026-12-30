@@ -381,13 +381,13 @@ fun varify_global fixed t =
 local
 
 fun new_name ix (pairs, used) =
-  let val v = singleton (Name.variant_list used) (string_of_indexname ix)
+  let val v = singleton (Name.variant_list used) (fst ix)
   in ((ix, v) :: pairs, v :: used) end;
 
 fun freeze_one alist (ix, sort) =
   TFree (the (AList.lookup (op =) alist ix), sort)
     handle Option.Option =>
-      raise TYPE ("Failure during freezing of ?" ^ string_of_indexname ix, [], []);
+      raise TYPE ("Failure during freezing of " ^ Term.string_of_vname ix, [], []);
 
 fun thaw_one alist (a, sort) = TVar (the (AList.lookup (op =) alist a), sort)
   handle Option.Option => raise Same.SAME;

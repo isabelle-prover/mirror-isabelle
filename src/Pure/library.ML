@@ -123,7 +123,6 @@ sig
   val radixstring: int * string * int -> string
   val string_of_int: int -> string
   val signed_string_of_int: int -> string
-  val string_of_indexname: string * int -> string
   val read_radix_int: int -> string list -> int * string list
   val read_int: string list -> int * string list
   val oct_char: string -> string
@@ -665,9 +664,6 @@ end;
 
 fun signed_string_of_int i =
   if i < 0 then "-" ^ string_of_int (~ i) else string_of_int i;
-
-fun string_of_indexname (a, 0) = a
-  | string_of_indexname (a, i) = a ^ "_" ^ string_of_int i;
 
 
 (* read integers *)
