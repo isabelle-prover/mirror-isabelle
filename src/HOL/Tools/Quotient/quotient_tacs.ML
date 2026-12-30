@@ -37,14 +37,6 @@ fun mk_minimal_simpset ctxt =
   |> Simplifier.set_subgoaler asm_simp_tac
   |> Simplifier.set_mksimps (mksimps [])
 
-fun atomize_thm ctxt thm =
-  let
-    val thm' = Thm.legacy_freezeT (Thm.forall_intr_vars thm) (* FIXME/TODO: is this proper Isar-technology? no! *)
-    val thm'' = Object_Logic.atomize ctxt (Thm.cprop_of thm')
-  in
-    @{thm equal_elim_rule1} OF [thm'', thm']
-  end
-
 
 
 (*** Regularize Tactic ***)
@@ -707,7 +699,9 @@ fun lift_procedure_tac ctxt simps rthm =
           rthm |> full_simplify simpset
                |> Drule.eta_contraction_rule
                |> Thm.forall_intr_frees
-               |> atomize_thm ctxt
+               |> Thm.forall_intr_vars
+               |> Thm.legacy_freezeT
+               |> Conv.fconv_rule (Object_Logic.atomize ctxt)
 
         val rule = procedure_inst ctxt (Thm.prop_of rthm') goal
       in
