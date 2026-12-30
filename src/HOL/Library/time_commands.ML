@@ -20,12 +20,12 @@ fun is_constr thy (n, T) =
 
 
 structure ZeroFuns = Theory_Data(
-  type T = Symtab.set
-  val empty = Symtab.empty
-  val merge = Symtab.merge (K true));
+  type T = Symset.T
+  val empty = Symset.empty
+  val merge = Symset.merge)
 
-fun add_zero f = ZeroFuns.map (Symtab.insert_set f);
-fun is_zero_decl lthy f = Option.isSome ((Symtab.lookup o ZeroFuns.get) lthy f);
+fun add_zero f = ZeroFuns.map (Symset.insert f);
+fun is_zero_decl lthy f = Symset.member (ZeroFuns.get lthy) f;
 (* Zero should be everything which is a constructor or something like a constant or variable *)
 fun is_zero ctxt (n, (T as Type (Tn,_))) = (Tn <> "fun" orelse is_constr ctxt (n, T) orelse is_zero_decl ctxt n)
   | is_zero _ _  = false

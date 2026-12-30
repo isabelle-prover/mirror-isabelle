@@ -2010,13 +2010,13 @@ fun add_type_ctrs_in_term thy =
     fun add (Const (\<^const_name>\<open>Meson.skolem\<close>, _) $ _) = I
       | add (t $ u) = add t #> add u
       | add (Const x) =
-        x |> robust_const_type_args thy |> fold (fold_type_ctrs Symtab.insert_set)
+        x |> robust_const_type_args thy |> fold (fold_type_ctrs Symset.insert)
       | add (Abs (_, _, u)) = add u
       | add _ = I
   in add end
 
 fun type_ctrs_of_terms thy ts =
-  Symtab.keys (fold (add_type_ctrs_in_term thy) ts Symtab.empty)
+  Symset.dest (Symset.build (fold (add_type_ctrs_in_term thy) ts))
 
 fun trans_lams_of_string ctxt type_enc lam_trans =
   if lam_trans = no_lamsN then
