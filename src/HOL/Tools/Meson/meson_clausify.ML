@@ -25,7 +25,8 @@ struct
 type clause_options = {combs : bool, refl : bool}
 
 (* the size up to which existentials get old-style Skolem terms; larger ones get grouped terms *)
-val old_skolem_max_size = Attrib.setup_config_int \<^binding>\<open>meson_old_skolem_max_size\<close> (K 10000)
+val old_skolem_max_size =
+  Attrib.setup_option_int (\<^system_option>\<open>meson_old_skolem_max_size\<close>, \<^here>)
 
 (**** Transformation of Elimination Rules into First-Order Formulas****)
 
