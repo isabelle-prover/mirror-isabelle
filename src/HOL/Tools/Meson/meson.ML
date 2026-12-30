@@ -774,22 +774,17 @@ fun meson_tac ctxt ths =
 (*Convert a list of clauses (disjunctions) to meta-level clauses (==>),
   with no contrapositives, for ordinary resolution.*)
 
-(*Rules to convert the head literal into a negated assumption. If the head
-  literal is already negated, then using notEfalse instead of notEfalse'
-  prevents a double negation.*)
-val notEfalse = @{lemma "\<not> P \<Longrightarrow> P \<Longrightarrow> False" by (rule notE)};
-val notEfalse' = @{lemma "P \<Longrightarrow> \<not> P \<Longrightarrow> False" by (rule notE)};
-
+(*Convert the head literal into a negated assumption. If the head
+  literal is already negated, avoid a double negation.*)
 fun negated_asm_of_head th =
-    th RS notEfalse handle THM _ => th RS notEfalse';
+  th RS @{lemma "\<not> P \<Longrightarrow> P \<Longrightarrow> False" by (rule notE)} handle THM _ =>
+  th RS @{lemma "P \<Longrightarrow> \<not> P \<Longrightarrow> False" by (rule notE)};
 
 (*Converting one theorem from a disjunction to a meta-level clause*)
 fun make_meta_clause ctxt th =
-  let val (fth, thaw) = Misc_Legacy.freeze_thaw_robust ctxt th
-  in  
-      (zero_var_indexes o Thm.varifyT_global o thaw 0 o 
-       negated_asm_of_head o make_horn resolution_clause_rules) fth
-  end;
+  th |> singleton (Variable.trade_vars
+    (fn _ => map (make_horn resolution_clause_rules #> negated_asm_of_head)) ctxt)
+  |> zero_var_indexes;
 
 fun make_meta_clauses ctxt ths =
     name_thms "MClause#"

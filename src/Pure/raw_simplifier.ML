@@ -45,6 +45,7 @@ sig
   val init_simpset: thm list -> Proof.context -> Proof.context
   val eq_rrule: rrule * rrule -> bool
   val mk_rrules: Proof.context -> thm -> rrule list
+  val lookup_rrules: simpset -> rrule -> rrule list
   val mksimps: Proof.context -> thm -> thm list
   val get_mksimps_context: Proof.context -> (thm -> Proof.context -> thm list * Proof.context)
   val set_mksimps_context: (thm -> Proof.context -> thm list * Proof.context) ->
@@ -611,6 +612,9 @@ fun mk_rrules ctxt thm =
     val rews = #1 (extract_rews {sym = false} thm ctxt);
     val raw_rrules = maps (mk_rrule ctxt) rews;
   in map mk_rrule2 raw_rrules end;
+
+fun lookup_rrules (Simpset ({rules,...}, _)) {elhs,...} =
+  Net.lookup rules (Net.key_of_term (Thm.term_of elhs));
 
 
 (* add/del rules explicitly *)

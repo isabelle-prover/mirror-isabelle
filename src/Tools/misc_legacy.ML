@@ -22,7 +22,6 @@ sig
   val mk_defpair: term * term -> string * term
   val get_def: theory -> xstring -> thm
   val METAHYPS: Proof.context -> (thm list -> tactic) -> int -> tactic
-  val freeze_thaw_robust: Proof.context -> thm -> thm * (int -> thm -> thm)
 end;
 
 structure Misc_Legacy: MISC_LEGACY =
@@ -86,11 +85,6 @@ fun add_typ_tvars(Type(_,Ts),vs) = List.foldr add_typ_tvars vs Ts
   | add_typ_tvars(TFree(_),vs) = vs
   | add_typ_tvars(TVar(v),vs) = insert (op =) v vs;
 
-(*Accumulates the TFrees in a type, suppressing duplicates.*)
-fun add_typ_tfree_names(Type(_,Ts),fs) = List.foldr add_typ_tfree_names fs Ts
-  | add_typ_tfree_names(TFree(f,_),fs) = insert (op =) f fs
-  | add_typ_tfree_names(TVar(_),fs) = fs;
-
 fun add_typ_tfrees(Type(_,Ts),fs) = List.foldr add_typ_tfrees fs Ts
   | add_typ_tfrees(TFree(f),fs) = insert (op =) f fs
   | add_typ_tfrees(TVar(_),fs) = fs;
@@ -100,10 +94,8 @@ val add_term_tvars = it_term_types add_typ_tvars;
 
 (*Accumulates the TFrees in a term, suppressing duplicates.*)
 val add_term_tfrees = it_term_types add_typ_tfrees;
-val add_term_tfree_names = it_term_types add_typ_tfree_names;
 
 (*Non-list versions*)
-fun typ_tfrees T = add_typ_tfrees(T,[]);
 fun typ_tvars T = add_typ_tvars(T,[]);
 fun term_tfrees t = add_term_tfrees(t,[]);
 fun term_tvars t = add_term_tvars(t,[]);
@@ -247,49 +239,5 @@ fun METAHYPS ctxt tacf n thm = SUBGOAL (metahyps_aux_tac ctxt tacf) n thm
   handle THM ("assume: variables", _, _) => Seq.empty
 
 end;
-
-
-(* generating identifiers -- often fresh *)
-
-local
-(*Maps 0-61 to A-Z, a-z, 0-9; exclude _ or ' to avoid clash with internal/unusual indentifiers*)
-fun gensym_char i =
-  if i<26 then chr (ord "A" + i)
-  else if i<52 then chr (ord "a" + i - 26)
-  else chr (ord "0" + i - 52);
-
-val char_vec = Vector.tabulate (62, gensym_char);
-fun newid n = implode (map (fn i => Vector.sub (char_vec, i)) (radixpand (62, n)));
-
-val gensym_seed = Synchronized.var "gensym_seed" (0: int);
-
-in
-  fun gensym pre =
-    Synchronized.change_result gensym_seed (fn i => (pre ^ newid i, i + 1));
-end;
-
-
-(*Convert all Vars in a theorem to Frees.  Also return a function for
-  reversing that operation.  DOES NOT WORK FOR TYPE VARIABLES.*)
-
-fun freeze_thaw_robust ctxt th =
- let val fth = Thm.legacy_freezeT th
- in
-   case Thm.fold_terms {hyps = false} Term.add_vars fth [] of
-       [] => (fth, fn _ => fn x => x)   (*No vars: nothing to do!*)
-     | vars =>
-         let fun newName (ix,_) = (ix, gensym (string_of_indexname ix))
-             val alist = map newName vars
-             fun mk_inst (v,T) =
-                 apply2 (Thm.cterm_of ctxt)
-                  (Var (v, T), Free (the (AList.lookup (op =) alist v), T))
-             val insts = map mk_inst vars
-             fun thaw i th' = (*i is non-negative increment for Var indexes*)
-                 th' |> forall_intr_list (map #2 insts)
-                     |> forall_elim_list (map (Thm.incr_indexes_cterm i o #1) insts)
-         in
-           (Thm.instantiate (TVars.empty, Vars.build (fold (Vars.add o apfst (dest_Var o Thm.term_of)) insts)) fth, thaw)
-         end
- end;
 
 end;

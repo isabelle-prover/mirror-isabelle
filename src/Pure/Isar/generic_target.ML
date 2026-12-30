@@ -334,14 +334,16 @@ fun thm_definition (name_pos, thm) lthy =
     val instT =
       TVars.build (fold2 (fn a => fn b =>
         (case a of TVar v => TVars.add (v, b) | _ => I)) tvars tfrees);
-    val cinstT = TVars.map (K (Thm.ctyp_of lthy')) instT;
+    val cinstT = Thm.certify_instT lthy' instT;
+
+    val cert = Thm.cterm_of lthy';
     val cinst =
       Vars.build
         (fold2 (fn v => fn t =>
           (case v of
             Var (xi, T) =>
               Vars.add ((xi, Term_Subst.instantiateT instT T),
-                Thm.cterm_of lthy' (Term.map_types (Term_Subst.instantiateT_same instT) t))
+                cert (Term.map_types (Term_Subst.instantiateT_same instT) t))
           | _ => I)) vars frees);
     val fixed_thm = Thm.instantiate (cinstT, cinst) global_thm;
 

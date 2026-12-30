@@ -75,7 +75,6 @@ sig
   val dest_term: term -> term
   val occs: term * term -> bool
   val close_form: term -> term
-  val combound: term * int * int -> term
   val incr_tvar_same: int -> typ Same.operation
   val incr_tvar: int -> typ -> typ
   val incr_indexes_operation: {fixed: string list, Ts: typ list, inc: int, level: int} ->
@@ -446,10 +445,6 @@ fun close_form A =
 
 (*** Specialized operations for resolution... ***)
 
-(*computes t(Bound(n+k-1),...,Bound(n))  *)
-fun combound (t, n, k) =
-    if  k>0  then  combound (t,n+1,k-1) $ (Bound n)  else  t;
-
 fun incr_tvar_same 0 = Same.same
   | incr_tvar_same inc = Term.map_atyps_same
       (fn TVar ((a, i), S) => TVar ((a, i + inc), S)
@@ -467,10 +462,10 @@ fun incr_indexes_operation {fixed, Ts, inc, level} =
       val incrT = incr_tvar_same inc;
 
       fun incr lev (Var ((x, i), T)) =
-            combound (Var ((x, i + inc), Ts ---> Same.commit incrT T), lev, n)
+            Term.combound (lev, n) (Var ((x, i + inc), Ts ---> Same.commit incrT T))
         | incr lev (Free (x, T)) =
             if member (op =) fixed x then
-              combound (Free (x, Ts ---> Same.commit incrT T), lev, n)
+              Term.combound (lev, n) (Free (x, Ts ---> Same.commit incrT T))
             else Free (x, incrT T)
         | incr lev (Abs (x, T, t)) =
             (Abs (x, incrT T, Same.commit (incr (lev + 1)) t)

@@ -32,7 +32,7 @@ val _ =
           |> snd
           |> these
           |> map_filter (fn (_, (some_thm, proper)) => if proper then some_thm else NONE)
-          |> map (HOLogic.mk_obj_eq o Variable.import_vars ctxt o Axclass.overload ctxt);
+          |> map (HOLogic.mk_obj_eq o Variable.import_vars_rule ctxt o Axclass.overload ctxt);
       in Pretty.chunks (map (Document_Output.pretty_thm ctxt) thms) end));
 
 end;

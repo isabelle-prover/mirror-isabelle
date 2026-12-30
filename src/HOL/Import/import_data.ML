@@ -67,7 +67,7 @@ fun add_typ_map_cmd c s thy =
 
 fun add_const_def c th name_opt thy =
   let
-    val th' = Thm.legacy_freezeT th
+    val th' = Thm.unvarify_global thy th
     val d =
       (case name_opt of
         NONE => dest_Const_name (#1 (HOLogic.dest_eq (HOLogic.dest_Trueprop (Thm.prop_of th'))))
@@ -82,7 +82,7 @@ fun add_const_def c th name_opt thy =
 
 fun add_typ_def type_name abs_name rep_name th thy =
   let
-    val th' = Thm.legacy_freezeT th
+    val th' = Thm.unvarify_global thy th
     val \<^Const_>\<open>type_definition A _ for rep abs _\<close> = HOLogic.dest_Trueprop (Thm.prop_of th')
   in
     thy

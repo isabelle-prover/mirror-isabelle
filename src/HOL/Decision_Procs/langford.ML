@@ -117,9 +117,6 @@ fun conj_aci_rule eq =
       \<^instantiate>\<open>P = ll and Q = rr in lemma \<open>(P \<Longrightarrow> Q) \<Longrightarrow> (Q \<Longrightarrow> P) \<Longrightarrow> P \<longleftrightarrow> Q\<close> by (rule iffI)\<close>
   in Thm.implies_elim (Thm.implies_elim eqI thl) thr |> mk_meta_eq end;
 
-fun contains x ct =
-  member (op aconv) (Misc_Legacy.term_frees (Thm.term_of ct)) (Thm.term_of x);
-
 fun is_eqx x eq =
   (case Thm.term_of eq of
     \<^Const_>\<open>HOL.eq _ for l r\<close> =>
@@ -134,20 +131,21 @@ fun reduce_ex_proc ctxt ct =
       let
         val e = Thm.dest_fun ct
         val (x,p) = Thm.dest_abs_global (Thm.dest_arg ct)
-        val Free (xn, _) = Thm.term_of x
+        val Free a = Thm.term_of x
         val (eqs,neqs) = List.partition (is_eqx x) (all_conjuncts p)
       in
         (case eqs of
           [] =>
             let
-              val (dx, ndx) = List.partition (contains x) neqs
+              val (dx, ndx) = neqs |>
+                List.partition (Thm.term_of #> Term.exists_subterm (fn Free b => a = b | _ => false))
             in
               case ndx of
                 [] => NONE
               | _ =>
                 conj_aci_rule
                   \<^instantiate>\<open>A = p and B = \<open>list_conj (ndx @ dx)\<close> in cterm \<open>Trueprop A \<equiv> Trueprop B\<close>\<close>
-                |> Thm.abstract_rule xn x
+                |> Thm.abstract_rule (#1 a) x
                 |> Drule.arg_cong_rule e
                 |> Conv.fconv_rule
                   (Conv.arg_conv
@@ -158,7 +156,7 @@ fun reduce_ex_proc ctxt ct =
         | _ =>
             conj_aci_rule
               \<^instantiate>\<open>A = p and B = \<open>list_conj (eqs @ neqs)\<close> in cterm \<open>Trueprop A \<equiv> Trueprop B\<close>\<close>
-            |> Thm.abstract_rule xn x |> Drule.arg_cong_rule e
+            |> Thm.abstract_rule (#1 a) x |> Drule.arg_cong_rule e
             |> Conv.fconv_rule
                 (Conv.arg_conv
                   (Simplifier.rewrite

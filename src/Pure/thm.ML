@@ -216,12 +216,18 @@ fun typ_of (Ctyp {T, ...}) = T;
 
 fun maxidx_of_ctyp (Ctyp {maxidx, ...}) = maxidx;
 
-fun global_ctyp_of thy raw_T =
+fun global_ctyp_of thy =
   let
-    val T = Sign.certify_typ thy raw_T;
-    val maxidx = Term.maxidx_of_typ T;
-    val sorts = Sorts.insert_typ T [];
-  in Ctyp {cert = Context.Certificate thy, T = T, maxidx = maxidx, sorts = sorts} end;
+    val cert = Context.Certificate thy;
+    val certify = Sign.certify_typ thy;
+  in
+    fn raw_T =>
+      let
+        val T = certify raw_T;
+        val maxidx = Term.maxidx_of_typ T;
+        val sorts = Sorts.insert_typ T [];
+      in Ctyp {cert = cert, T = T, maxidx = maxidx, sorts = sorts} end
+  end;
 
 val ctyp_of = global_ctyp_of o Proof_Context.theory_of;
 
@@ -276,12 +282,18 @@ fun ctyp_of_cterm (Cterm {cert, T, maxidx, sorts, ...}) =
 
 fun maxidx_of_cterm (Cterm {maxidx, ...}) = maxidx;
 
-fun global_cterm_of thy tm =
+fun global_cterm_of thy =
   let
-    val (t, T) = Sign.certify_term thy tm;
-    val maxidx = Term.maxidx_of_term t;
-    val sorts = Sorts.insert_term t [];
-  in Cterm {cert = Context.Certificate thy, t = t, T = T, maxidx = maxidx, sorts = sorts} end;
+    val cert = Context.Certificate thy;
+    val certify = Sign.certify_term thy;
+  in
+    fn tm =>
+      let
+        val (t, T) = certify tm;
+        val maxidx = Term.maxidx_of_term t;
+        val sorts = Sorts.insert_term t [];
+      in Cterm {cert = cert, t = t, T = T, maxidx = maxidx, sorts = sorts} end
+  end;
 
 val cterm_of = global_cterm_of o Proof_Context.theory_of;
 
@@ -355,11 +367,12 @@ fun rename_tvar (a, i) (Ctyp {cert, T, maxidx = _, sorts = _}) =
   in Ctyp {cert = cert, T = TVar ((a, i), S), maxidx = i, sorts = [S]} end;
 
 fun free (x, Ctyp {cert, T, maxidx, sorts}) =
-  Cterm {cert = cert, t = Free (x, T), T = T, maxidx = maxidx, sorts = sorts};
+ (Consts.check_free x;
+  Cterm {cert = cert, t = Free (x, T), T = T, maxidx = maxidx, sorts = sorts});
 
 fun var ((x, i), Ctyp {cert, T, maxidx, sorts}) =
-  if i < 0 then raise TERM ("var: bad index", [Var ((x, i), T)])
-  else Cterm {cert = cert, t = Var ((x, i), T), T = T, maxidx = Int.max (i, maxidx), sorts = sorts};
+ (Consts.check_var (x, i);
+  Cterm {cert = cert, t = Var ((x, i), T), T = T, maxidx = Int.max (i, maxidx), sorts = sorts});
 
 fun apply
   (cf as Cterm {t = f, T = Type ("fun", [dty, rty]), maxidx = maxidx1, sorts = sorts1, ...})
@@ -2268,9 +2281,7 @@ fun assumption opt_ctxt i state =
           raise CONTEXT (msg, [], [], [state], Option.map Context.Proof opt_ctxt);
         val normt = Envir.norm_term env;
         fun pure_proof p = Pure_Deriv.assumption_proof thy' env Bs Bi n [full_prop_of state] p;
-        fun proof p =
-          Proofterm.assumption_proof (map normt Bs) (normt Bi) n p
-          |> not (Envir.is_empty env) ? Proofterm.norm_proof_remove_types env;
+        fun proof p = Proofterm.assumption_proof env Bs Bi n p;
       in
         Thm (deriv_rule1 pure_proof proof der,
          {tags = [],
@@ -2314,7 +2325,7 @@ fun eq_assumption i state =
               val thy = Context.certificate_theory cert
                 handle ERROR msg => raise CONTEXT (msg, [], [], [state], NONE);
             in Pure_Deriv.assumption_proof thy Envir.init Bs Bi (n + 1) [] p end;
-          fun proof p = Proofterm.assumption_proof Bs Bi (n + 1) p;
+          fun proof p = Proofterm.assumption_proof Envir.init Bs Bi (n + 1) p;
         in
           Thm (deriv_rule1 pure_proof proof der,
            {cert = cert,
@@ -2352,7 +2363,7 @@ fun rotate_rule k i state =
         val thy = Context.certificate_theory cert
           handle ERROR msg => raise CONTEXT (msg, [], [], [state], NONE);
       in Pure_Deriv.rotate_proof thy Bs Bi' params asms m p end;
-    fun proof p = Proofterm.rotate_proof Bs Bi' params asms m p;
+    fun proof p = Proofterm.rotate_proof Bs params asms m p;
   in
     Thm (deriv_rule1 pure_proof proof der,
      {cert = cert,

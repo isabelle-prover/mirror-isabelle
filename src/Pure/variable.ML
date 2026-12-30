@@ -73,15 +73,23 @@ sig
   val importT_inst: term list -> Proof.context -> typ TVars.table * Proof.context
   val import_inst: bool -> term list -> Proof.context ->
     (typ TVars.table * term Vars.table) * Proof.context
-  val import_inst_revert: typ TVars.table * term Vars.table -> typ TFrees.table * term Frees.table
+  val import_inst_revert:
+    typ TVars.table * term Vars.table ->
+    typ TFrees.table * term Frees.table
+  val import_cinst_revert: Proof.context ->
+    ctyp TVars.table * cterm Vars.table ->
+    ctyp TFrees.table * cterm Frees.table
   val importT_terms: term list -> Proof.context -> term list * Proof.context
   val import_terms: bool -> term list -> Proof.context -> term list * Proof.context
   val importT: thm list -> Proof.context -> (ctyp TVars.table * thm list) * Proof.context
   val import: bool -> thm list -> Proof.context ->
     ((ctyp TVars.table * cterm Vars.table) * thm list) * Proof.context
-  val import_vars: Proof.context -> thm -> thm
+  val import_vars: thm list -> Proof.context ->
+    ((ctyp TVars.table * cterm Vars.table) * thm list) * Proof.context
+  val import_vars_rule: Proof.context -> thm -> thm
   val tradeT: (Proof.context -> thm list -> thm list) -> Proof.context -> thm list -> thm list
   val trade: (Proof.context -> thm list -> thm list) -> Proof.context -> thm list -> thm list
+  val trade_vars: (Proof.context -> thm list -> thm list) -> Proof.context -> thm list -> thm list
   val dest_abs: term -> Proof.context -> ((string * typ) * term) * Proof.context
   val dest_abs_cterm: cterm -> Proof.context -> (cterm * cterm) * Proof.context
   val dest_all: term -> Proof.context -> ((string * typ) * term) * Proof.context
@@ -621,6 +629,13 @@ fun import_inst_revert (instT, inst) =
         Frees.add ((y, instantiateT' U), Var (xi, instantiateT' T))));
   in (instT', inst') end;
 
+fun import_cinst_revert ctxt =
+  apfst (TVars.map (K Thm.typ_of)) #>
+  apsnd (Vars.map (K Thm.term_of)) #>
+  import_inst_revert #>
+  apfst (TFrees.map (K (Thm.ctyp_of ctxt))) #>
+  apsnd (Frees.map (K (Thm.cterm_of ctxt)));
+
 fun importT_terms ts ctxt =
   let val (instT, ctxt') = importT_inst ts ctxt
   in (map (Term_Subst.instantiate (instT, Vars.empty)) ts, ctxt') end;
@@ -632,31 +647,38 @@ fun import_terms is_open ts ctxt =
 fun importT ths ctxt =
   let
     val (instT, ctxt') = importT_inst (map Thm.full_prop_of ths) ctxt;
-    val instT' = TVars.map (K (Thm.ctyp_of ctxt')) instT;
+    val instT' = Thm.certify_instT ctxt' instT;
     val ths' = map (Thm.instantiate (instT', Vars.empty)) ths;
   in ((instT', ths'), ctxt') end;
 
 fun import is_open ths ctxt =
   let
-    val ((instT, inst), ctxt') = import_inst is_open (map Thm.full_prop_of ths) ctxt;
-    val instT' = TVars.map (K (Thm.ctyp_of ctxt')) instT;
-    val inst' = Vars.map (K (Thm.cterm_of ctxt')) inst;
-    val ths' = map (Thm.instantiate (instT', inst')) ths;
-  in (((instT', inst'), ths'), ctxt') end;
+    val (insts, ctxt') = import_inst is_open (map Thm.full_prop_of ths) ctxt;
+    val insts' = Thm.certify_insts ctxt' insts;
+    val ths' = map (Thm.instantiate insts') ths;
+  in ((insts', ths'), ctxt') end;
 
-fun import_vars ctxt th =
-  let val ((_, [th']), _) = ctxt |> set_body false |> import true [th];
+fun import_vars ths ctxt =
+  let val (res, ctxt') = ctxt |> set_body false |> import true ths;
+  in (res, restore_body ctxt ctxt') end;
+
+fun import_vars_rule ctxt th =
+  let val ((_, [th']), _) = import_vars [th] ctxt
   in th' end;
 
 
 (* import/export *)
 
 fun gen_trade imp exp f ctxt ths =
-  let val ((_, ths'), ctxt') = imp ths ctxt
-  in exp ctxt' ctxt (f ctxt' ths') end;
+  let val ((insts, ths'), ctxt') = imp ths ctxt
+  in exp insts ctxt' ctxt (f ctxt' ths') end;
 
-val tradeT = gen_trade importT exportT;
-val trade = gen_trade (import true) export;
+val tradeT = gen_trade importT (K exportT);
+val trade = gen_trade (import true) (K export);
+
+val trade_vars =
+  gen_trade import_vars (fn insts => fn ctxt' => fn _ =>
+    map (Thm.instantiate_frees (import_cinst_revert ctxt' insts)));
 
 
 (* destruct binders *)

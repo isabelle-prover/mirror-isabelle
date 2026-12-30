@@ -261,7 +261,7 @@ fun insert_refl defs Ts (prf1 %% prf2) =
             end
           else (prf, false)
       | (_, []) => (prf, false)
-      | (prf', ts) => (Proofterm.proof_combt' (fst (insert_refl defs Ts prf'), ts), false));
+      | (prf', ts) => (Proofterm.list_combt' (fst (insert_refl defs Ts prf'), ts), false));
 
 fun elim_defs thy r defs prf =
   let
