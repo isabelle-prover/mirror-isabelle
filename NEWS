@@ -208,6 +208,10 @@ Instead of Types/Terms.make there are further operations like
 Types/Terms.make1, Types/Terms.make2, and incremental Types/Term.build.
 Minor INCOMPATIBILITY.
 
+* Functor Table: set operations have been discontinued. INCOMPATIBILITY,
+use functor Set instead: replace Symtab.set by Symset.T,
+Symtab.insert_set by Symset.insert etc.
+
 
 *** System ***
 

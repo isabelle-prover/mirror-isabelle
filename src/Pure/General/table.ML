@@ -66,10 +66,6 @@ sig
   val make_list: (key * 'a) list -> 'a list table
   val dest_list: 'a list table -> (key * 'a) list
   val merge_list: ('a * 'a -> bool) -> 'a list table * 'a list table -> 'a list table
-  type set = unit table
-  val insert_set: key -> set -> set
-  val remove_set: key -> set -> set
-  val make_set: key list -> set
   type 'a cache_ops = {apply: key -> 'a, reset: unit -> unit, size: unit -> int}
   val unsynchronized_cache: (key -> 'a) -> 'a cache_ops
   val apply_unsynchronized_cache: (key -> 'a) -> key -> 'a
@@ -605,15 +601,6 @@ fun make_list args = build (fold_rev cons_list args);
 fun dest_list tab = maps (fn (key, xs) => map (pair key) xs) (dest tab);
 fun merge_list eq =
   join (fn _ => fn xy => if eq_list eq xy then raise SAME else Library.merge eq xy);
-
-
-(* set operations *)
-
-type set = unit table;
-
-fun insert_set x = default (x, ());
-fun remove_set x : set -> set = delete_safe x;
-fun make_set xs = build (fold insert_set xs);
 
 
 (* cache *)
