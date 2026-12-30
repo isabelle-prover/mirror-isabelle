@@ -1,7 +1,7 @@
 <ul aria-label="Navigation links">
   {{- range site.Menus.main }}
     <li>
-      <a href="{{ .URL | relURL }}"{{ if $.IsMenuCurrent .Menu . }} aria-current="page"{{ end }}>
+      <a href="{{ .Page.RelPermalink }}"{{ if $.IsMenuCurrent .Menu . }} aria-current="page"{{ end }}>
         {{ .Name }}
       </a>
     </li>

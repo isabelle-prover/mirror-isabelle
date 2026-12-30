@@ -139,8 +139,8 @@ object Build_Website {
 
       val icon = Path.explode("$ISABELLE_HOME/lib/logo/isabelle_transparent.ico")
       val logo = Path.explode("$ISABELLE_HOME/lib/logo/isabelle_transparent.svg")
-      Isabelle_System.copy_file(icon, project.static_dir + Path.basic("favicon.ico"))
-      Isabelle_System.copy_file(logo, project.static_dir + Path.basic("isabelle.svg"))
+      Isabelle_System.copy_file(icon, project.assets_dir + Path.basic("favicon.ico"))
+      Isabelle_System.copy_file(logo, project.assets_dir + Path.basic("isabelle.svg"))
 
 
       /* build */

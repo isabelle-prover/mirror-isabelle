@@ -1,5 +1,5 @@
 <nav aria-label="Site navigation">
-  <img id="logo" src="{{ "isabelle.svg" | relURL }}" alt="Isabelle Logo">
+  <img id="logo" src="{{ (resources.Get "isabelle.svg").RelPermalink }}" alt="Isabelle Logo">
   <div id="desktop-menu">
     {{ partial "navlinks.html" . }}
   </div>
