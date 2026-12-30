@@ -170,14 +170,16 @@ object Build_Website {
 
       /* publish */
 
-      if (publish_dist || maintenance_update) {
+      def publish(ssh: SSH.System): Unit = {
         val websites_dir = Path.explode(options.string("isabelle_website_dir")).dir
-        if (!websites_dir.is_dir) error("Bad website directory: " + websites_dir)
+        if (!ssh.is_dir(websites_dir)) error("Bad website directory: " + websites_dir)
 
         val public_website = Website(websites_dir, context.dist_name)
-        if (maintenance_update && !public_website.dir.is_dir) error("Missing website to update")
+        if (maintenance_update && !ssh.is_dir(public_website.dir)) {
+          error("Missing website to update")
+        }
 
-        val rsync_context = Rsync.Context(progress = progress)
+        val rsync_context = Rsync.Context(ssh = ssh, progress = progress)
 
         def sync(
           src: Path,
@@ -204,6 +206,12 @@ object Build_Website {
         }
       }
 
+      if (publish_dist || maintenance_update) {
+        val server = options.string("isabelle_website_server")
+        if (server.isEmpty) publish(SSH.Local)
+        else using(SSH.open_session(options, server))(publish)
+      }
+
       if (target_dir.nonEmpty) {
         Isabelle_System.copy_dir(context.dist_dir, website.dist_dir, direct = true)
       }
@@ -213,7 +221,7 @@ object Build_Website {
 
   /* Isabelle tool wrapper */
 
-  private val relevant_options = List("isabelle_website_dir")
+  private val relevant_options = List("isabelle_website_server", "isabelle_website_dir")
 
   val isabelle_tool =
     Isabelle_Tool("build_website", "build Isabelle website with content from website repository",

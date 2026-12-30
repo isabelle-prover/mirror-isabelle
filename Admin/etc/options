@@ -2,6 +2,9 @@
 
 section "Admin tools"
 
+option isabelle_website_server : string = "isabelle.in.tum.de"
+  -- "user@host for SSH connection"
+
 option isabelle_website_dir : string = "/p/home/isabelle/website"
   -- "webspace for Isabelle website"
 
