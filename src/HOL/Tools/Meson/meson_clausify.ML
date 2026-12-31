@@ -485,8 +485,10 @@ fun skolem_theorems_of_group ctxt tuple_name (group : existential list) =
               (Free dep,
                app_frees (Const ("", dummyT)) (the (AList.lookup (op =) argss dep)))
           in
-            (var, map dest_Free (Misc_Legacy.term_frees (subst_free (map dummy_app deps) body)))
-              :: argss
+            (var,
+              map dest_Free
+                (Misc_Legacy.term_frees (Term.subst_free (op aconv) (map dummy_app deps) body)))
+            :: argss
           end)
         group []
       |> rev
@@ -499,7 +501,8 @@ fun skolem_theorems_of_group ctxt tuple_name (group : existential list) =
           end)
         argss names
     val apply_funs =
-      subst_free (map2 (fn f => fn (var, args) => (Free var, app_frees f args)) fs argss)
+      Term.subst_free (op aconv)
+        (map2 (fn f => fn (var, args) => (Free var, app_frees f args)) fs argss)
 
     val exs =
       map2 (fn {body, ...} => fn (var, args) =>
@@ -746,7 +749,7 @@ local
         let
           val p = Free (the (find_first (String.isPrefix "sko_" o fst) (Term.add_frees hyp [])))
         in
-          subst_free
+          Term.subst_free (op aconv)
             [(p, HOLogic.choice_const (fastype_of p) $ lambda p (HOLogic.dest_Trueprop hyp))]
         end
       fun eq_props (ts, us) =
