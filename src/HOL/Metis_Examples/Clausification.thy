@@ -103,4 +103,32 @@ using list.sel(3) by fast
 lemma "(\<exists>ys::nat list. tl ys = xs) \<and> (\<exists>bs::int list. tl bs = as)"
 by (metis ex_tl)
 
+
+text \<open>Nested existentials: old-style Skolem terms can be exponentially large, and grouped ones
+must stay small enough for higher-order unification\<close>
+
+ML \<open>
+\<^assert>
+  (Meson_Clausify.cnf_axiom Meson.simp_options_all_true \<^context> {combs = true, refl = true} 0
+      @{thm char.expand}
+    |> fold (Integer.max o size_of_term o Thm.prop_of) |> (fn f => f 0 < 20000))
+\<close>
+
+lemma
+  fixes p p' k k' a b c :: nat
+  assumes "p \<le> k * a" "p' \<le> k' * b" "b \<le> c"
+  shows "p + p' \<le> k * a + k' * c"
+  using [[meson_old_skolem_max_size = 0]] assms
+  by (meson add_mono mult_le_mono2 order_subst1)
+
+inductive_set path :: "('a \<times> 'b \<times> 'a) set \<Rightarrow> ('a list \<times> 'b list) set" for R where
+  path_refl: "([s], []) \<in> path R"
+| path_step: "(s' # ss, w) \<in> path R \<Longrightarrow> (s, l, s') \<in> R \<Longrightarrow> (s # s' # ss, l # w) \<in> path R"
+
+lemma
+  assumes "(ss, w) \<in> path R" "w \<noteq> []"
+  shows "(tl ss, tl w) \<in> path R"
+  using [[meson_old_skolem_max_size = 0]] assms
+  by (metis path.simps list.sel(3))
+
 end
