@@ -104,6 +104,21 @@ no class target syntax is applied.  Minor INCOMPATIBILITY.
   - Attribute "presburger del" removes only the given constants, instead
     of all constants known to the proof method.
 
+* Meson and Metis:
+  - Nested existentials are clausified with a single choice term per
+    group of dependent existentials, whose size is at most linear in the
+    size of the fact. Previously, each existential had a separate Skolem
+    term containing the Skolem terms of the existentials it depends on,
+    whose size could be exponential in the size of the fact. Some proofs
+    may become slower. The configuration option
+    "meson_old_skolem_max_size" (default 0), which is also a system
+    option, keeps the separate Skolem terms up to the given size.
+    INCOMPATIBILITY.
+  - Removed configuration option "metis_new_skolem" and the alternative
+    Skolemization behind it. INCOMPATIBILITY.
+  - Changed the ML type Meson_Clausify.clause_options and the ML function
+    Meson_Clausify.cnf_axiom. Minor INCOMPATIBILITY.
+
 * Theory "HOL.Product_Type":
   - Renamed lemmas. The old names are still available as legacy bindings.
       Collect_split_mono_strong ~> Collect_case_prod_mono_strong
