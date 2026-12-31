@@ -265,6 +265,13 @@ fun args_fun_type args T = fold_rev (fn (_, U) => fn T => \<^Type>\<open>fun U T
 
 fun app_frees t args = fold (fn arg => fn t => t $ Free arg) args t
 
+fun all_intr a th =
+  Thm.implies_elim
+    \<^instantiate>\<open>'a = \<open>Thm.ctyp_of_cterm a\<close> and
+        Q = \<open>Thm.lambda a (Thm.dest_arg (Thm.cprop_of th))\<close> in
+      lemma \<open>(\<And>a. Q a) \<Longrightarrow> \<forall>a. Q a\<close> for Q :: \<open>'a \<Rightarrow> bool\<close> by (rule allI)\<close>
+    (Thm.forall_intr a th)
+
 (* "\<exists>f. \<forall>args. (\<exists>x. body x) \<longrightarrow> body (f args)", where x is not among the args *)
 fun skolem_function_exists ctxt args (x, T) body =
   let
@@ -273,15 +280,6 @@ fun skolem_function_exists ctxt args (x, T) body =
     val B = (("B", 0), args_fun_type args \<^Type>\<open>fun T \<^Type>\<open>bool\<close>\<close>)
     val B_args = app_frees (Var B) args
     val B_x = absfree (x, T) (B_args $ Free (x, T))
-    fun all_intr arg th =
-      let val a = Thm.cterm_of ctxt (Free arg)
-      in
-        Thm.implies_elim
-          \<^instantiate>\<open>'a = \<open>Thm.ctyp_of_cterm a\<close> and
-              Q = \<open>Thm.lambda a (Thm.dest_arg (Thm.cprop_of th))\<close> in
-            lemma \<open>(\<And>a. Q a) \<Longrightarrow> \<forall>a. Q a\<close> for Q :: \<open>'a \<Rightarrow> bool\<close> by (rule allI)\<close>
-          (Thm.forall_intr a th)
-      end
     val Q =
       absfree (x, fT)
         (fold_rev (fn (y, U) => fn t => HOLogic.mk_all (y, U, t)) args
@@ -294,7 +292,7 @@ fun skolem_function_exists ctxt args (x, T) body =
           w = \<open>Thm.cterm_of ctxt witness\<close> in
         lemma \<open>Q w \<Longrightarrow> \<exists>f. Q f\<close> for Q :: \<open>'a \<Rightarrow> bool\<close> by (rule exI)\<close>
        |> Conv.fconv_rule (Thm.beta_conversion true))
-      (fold_rev all_intr args
+      (fold_rev (all_intr o Thm.cterm_of ctxt o Free) args
         \<^instantiate>\<open>'a = \<open>Thm.ctyp_of ctxt T\<close> and P = \<open>Thm.cterm_of ctxt B_args\<close> in
           lemma \<open>(\<exists>x. P x) \<longrightarrow> P (SOME x. P x)\<close> for P :: \<open>'a \<Rightarrow> bool\<close> by (blast intro: someI_ex)\<close>)
     |> Thm.instantiate (TVars.empty,
@@ -315,13 +313,168 @@ in
   val _ = \<^assert> (tuple_proj 3 1 p = HOLogic.mk_fst (HOLogic.mk_snd p))
 end
 
-(* Skolem theorems for a group of dependent existentials in order of occurrence. The theorems are
-   about the components of a fixed tuple p and depend on the hypothesis "Q p"; the second result
-   replaces p by "SOME p. Q p" in a theorem and discharges the hypothesis. *)
+(** Derivations without higher-order unification **)
+
+(* like "OF", but by first-order matching *)
+fun fo_OF rule ths =
+  fold (fn th => fn rule =>
+      Thm.implies_elim
+        (Thm.instantiate (Thm.first_order_match (Thm.cprem_of rule 1, Thm.cprop_of th)) rule) th)
+    ths rule
+
+fun skolem_eq x =
+  \<^instantiate>\<open>'a = \<open>Thm.ctyp_of_cterm x\<close> and x = \<open>x\<close> in
+    lemma \<open>Meson.skolem x \<equiv> x\<close> for x :: 'a by (rule eq_reflection) (simp add: skolem_def)\<close>
+
+fun all_elim a th =
+  Thm.implies_elim
+    \<^instantiate>\<open>'a = \<open>Thm.ctyp_of_cterm a\<close> and
+        P = \<open>Thm.dest_arg (Thm.dest_arg (Thm.cprop_of th))\<close> and a = \<open>a\<close> in
+      lemma \<open>\<forall>x. P x \<Longrightarrow> P a\<close> for P :: \<open>'a \<Rightarrow> bool\<close> and a :: 'a by (rule spec)\<close>
+    th
+
+fun imp_intr A th =
+  Thm.implies_elim
+    \<^instantiate>\<open>P = \<open>Thm.dest_arg A\<close> and Q = \<open>Thm.dest_arg (Thm.cprop_of th)\<close> in
+      lemma \<open>(P \<Longrightarrow> Q) \<Longrightarrow> P \<longrightarrow> Q\<close> by (rule impI)\<close>
+    (Thm.implies_intr A th)
+
+(* "A ?args \<Longrightarrow> C ?args" from "\<forall>args. A args \<longrightarrow> C args" for the given free variables *)
+fun rule_of_spec args th =
+  fo_OF @{thm mp} [fold all_elim args th]
+  |> fold_rev Thm.forall_intr args
+  |> Thm.forall_elim_vars (Thm.maxidx_of th + 1)
+
+(* applies the rules to the existentials of a theorem, also below connectives and quantifiers *)
+fun skolemize_below rules =
+  let
+    val has_ex = exists_subterm (fn \<^Const_>\<open>Ex _\<close> => true | _ => false)
+    val trueprop = Thm.apply \<^cterm>\<open>Trueprop\<close>
+    val concl = Thm.dest_arg o Thm.cprop_of
+    fun derive names th =
+      let val prop = HOLogic.dest_Trueprop (Thm.prop_of th) in
+        if not (has_ex prop) then th
+        else
+          (case prop of
+            \<^Const_>\<open>conj for _ _\<close> =>
+              binary names th (fn (P, Q, P', Q') =>
+                \<^instantiate>\<open>P and Q and P' and Q' in
+                  lemma \<open>P \<and> Q \<Longrightarrow> (P \<Longrightarrow> P') \<Longrightarrow> (Q \<Longrightarrow> Q') \<Longrightarrow> P' \<and> Q'\<close> by blast\<close>)
+          | \<^Const_>\<open>disj for _ _\<close> =>
+              binary names th (fn (P, Q, P', Q') =>
+                \<^instantiate>\<open>P and Q and P' and Q' in
+                  lemma \<open>P \<or> Q \<Longrightarrow> (P \<Longrightarrow> P') \<Longrightarrow> (Q \<Longrightarrow> Q') \<Longrightarrow> P' \<or> Q'\<close> by blast\<close>)
+          | \<^Const_>\<open>All _ for \<open>Abs (x, _, _)\<close>\<close> =>
+              binder names x th (fn (P, P') =>
+                \<^instantiate>\<open>'a = \<open>Thm.ctyp_of_cterm P |> Thm.dest_ctyp0\<close> and P and P' in
+                  lemma \<open>(\<forall>x. P x) \<Longrightarrow> (\<And>x. P x \<Longrightarrow> P' x) \<Longrightarrow> \<forall>x. P' x\<close>
+                    for P P' :: \<open>'a \<Rightarrow> bool\<close> by blast\<close>)
+          | \<^Const_>\<open>Ex _ for \<open>Abs (x, _, _)\<close>\<close> =>
+              (case get_first (fn rule => try (fo_OF rule) [th]) rules of
+                SOME th' => derive names th'
+              | NONE =>
+                  binder names x th (fn (P, P') =>
+                    \<^instantiate>\<open>'a = \<open>Thm.ctyp_of_cterm P |> Thm.dest_ctyp0\<close> and P and P' in
+                      lemma \<open>(\<exists>x. P x) \<Longrightarrow> (\<And>x. P x \<Longrightarrow> P' x) \<Longrightarrow> \<exists>x. P' x\<close>
+                        for P P' :: \<open>'a \<Rightarrow> bool\<close> by blast\<close>))
+          | _ => th)
+      end
+    and part names P =
+      let val ct = trueprop P
+      in Thm.implies_intr ct (derive names (Thm.assume ct)) end
+    and binary names th rule =
+      let
+        val (P, Q) = Thm.dest_binop (concl th)
+        val dP = part names P
+        val dQ = part names Q
+        val concl' = Thm.dest_arg o Thm.cconcl_of
+      in
+        fold (fn th => fn rule => Thm.implies_elim rule th) [th, dP, dQ]
+          (rule (P, Q, concl' dP, concl' dQ))
+      end
+    and binder names x th rule =
+      let
+        val (x', names') = Name.variant x names
+        val P = Thm.dest_arg (concl th)
+        val (a, body) = Thm.dest_abs_fresh x' P
+        val d = part names' body
+        val P' = Thm.lambda a (Thm.dest_arg (Thm.cconcl_of d))
+      in
+        Thm.implies_elim (Thm.implies_elim (rule (P, P')) th) (Thm.forall_intr a d)
+      end
+  in derive end
+
+(* "t \<equiv> u" for nested projections t of explicit pairs, e.g., "fst (snd (a, b, c)) \<equiv> b" *)
+fun proj_eq ct =
+  let
+    fun step lemma =
+      let
+        val arg_eq = proj_eq (Thm.dest_arg ct)
+        val (a, b) = Thm.dest_binop (Thm.rhs_of arg_eq)
+      in
+        Thm.transitive (Thm.combination (Thm.reflexive (Thm.dest_fun ct)) arg_eq)
+          (lemma (a, b))
+      end
+  in
+    (case Thm.term_of ct of
+      \<^Const_>\<open>fst _ _ for _\<close> =>
+        step (fn (a, b) =>
+          \<^instantiate>\<open>'a = \<open>Thm.ctyp_of_cterm a\<close> and 'b = \<open>Thm.ctyp_of_cterm b\<close> and
+              a = \<open>a\<close> and b = \<open>b\<close> in
+            lemma \<open>fst (a, b) \<equiv> a\<close> for a :: 'a and b :: 'b
+              by (rule eq_reflection) (rule fst_conv)\<close>)
+    | \<^Const_>\<open>snd _ _ for _\<close> =>
+        step (fn (a, b) =>
+          \<^instantiate>\<open>'a = \<open>Thm.ctyp_of_cterm a\<close> and 'b = \<open>Thm.ctyp_of_cterm b\<close> and
+              a = \<open>a\<close> and b = \<open>b\<close> in
+            lemma \<open>snd (a, b) \<equiv> b\<close> for a :: 'a and b :: 'b
+              by (rule eq_reflection) (rule snd_conv)\<close>)
+    | _ => Thm.reflexive ct)
+  end
+
+(* "skolem t \<equiv> u" for nested projections t of explicit pairs *)
+fun skolem_proj_eq ct =
+  let val eq = proj_eq (Thm.dest_arg ct)
+  in
+    Thm.transitive (Thm.combination (Thm.reflexive (Thm.dest_fun ct)) eq)
+      (skolem_eq (Thm.rhs_of eq))
+  end
+
+(* the rules for the components "skolem (fst p)", ... of the tuple p of the functions, by a
+   congruence from "G f\<^sub>1 \<dots> f\<^sub>k" to "G (skolem (fst p)) \<dots>" *)
+fun component_rules ctxt argss cfs tuple specs =
+  let
+    val k = length cfs
+    val conj_specs =
+      foldr1 (fn (th1, th2) => fo_OF @{thm conjI} [th1, th2]) (map Thm.assume specs)
+    val G_eq =
+      fold (fn i => fn eq =>
+          Thm.combination eq
+            (Thm.symmetric
+              (skolem_proj_eq
+                (Thm.cterm_of ctxt
+                  (mk_old_skolem_term_wrapper (tuple_proj k i (Thm.term_of tuple)))))))
+        (0 upto k - 1)
+        (Thm.reflexive (fold_rev Thm.lambda cfs (Thm.dest_arg (Thm.cprop_of conj_specs))))
+    val eq =
+      Thm.transitive (Thm.symmetric (Thm.beta_conversion true (Thm.lhs_of G_eq)))
+        (Thm.transitive G_eq (Thm.beta_conversion true (Thm.rhs_of G_eq)))
+    fun conjuncts 1 th = [th]
+      | conjuncts n th =
+          fo_OF @{thm conjunct1} [th] :: conjuncts (n - 1) (fo_OF @{thm conjunct2} [th])
+  in
+    map2 (fn th => fn (_, args) => rule_of_spec (map (Thm.cterm_of ctxt o Free) args) th)
+      (conjuncts k
+        (Thm.equal_elim (Thm.combination (Thm.reflexive \<^cterm>\<open>Trueprop\<close>) eq) conj_specs))
+      argss
+  end
+
+(* Skolem theorems for a group of dependent existentials. The theorem for the root existential
+   replaces all existentials of the group at once; it is about the components of a fixed tuple p
+   and depends on the hypothesis "R p". The second result replaces p by "SOME p. R p" in a
+   theorem and discharges the hypothesis. *)
 fun skolem_theorems_of_group ctxt tuple_name (group : existential list) =
   let
-    val k = length group
-
     (* arguments as in old-style Skolem terms: the Frees of the body, in which each dependency
        counts as its arguments *)
     val argss =
@@ -347,72 +500,69 @@ fun skolem_theorems_of_group ctxt tuple_name (group : existential list) =
     val apply_funs =
       subst_free (map2 (fn f => fn (var, args) => (Free var, app_frees f args)) fs argss)
 
-    (* "(\<And>f. H f \<Longrightarrow> ?R) \<Longrightarrow> ?R" for each function, and "H f" for the fixed one *)
-    val elims =
+    val exs =
       map2 (fn {body, ...} => fn (var, args) =>
-          skolem_function_exists ctxt args var (apply_funs body) RS @{thm exE})
+          skolem_function_exists ctxt args var (apply_funs body))
         group argss
+    val Hs = map (Thm.dest_arg o Thm.dest_arg o Thm.cprop_of) exs
+    val cfs = map (Thm.cterm_of ctxt) fs
     val specs =
-      map2 (fn elim => fn f =>
-          (case hd (Thm.prems_of elim) of
-            Const (\<^const_name>\<open>Pure.all\<close>, _) $ Abs (_, _, \<^Const_>\<open>Pure.imp for H _\<close>) =>
-              subst_bound (f, H)
-          | _ => raise THM ("skolem_theorems_of_group", 0, [elim])))
-        elims fs
+      map2 (fn H => fn f =>
+          Thm.apply \<^cterm>\<open>Trueprop\<close> (Thm.rhs_of (Thm.beta_conversion false (Thm.apply H f))))
+        Hs cfs
 
-    (* "\<exists>p. Q p", where Q is the conjunction of all "H f" for the components of p *)
-    val tuple = HOLogic.mk_tuple fs
-    val tupleT = fastype_of tuple
-    val p = Free (fst (Name.variant tuple_name names'), tupleT)
-    val Q =
-      lambda p
-        (subst_free
-          (map_index (fn (i, f) => (f, mk_old_skolem_term_wrapper (tuple_proj k i p))) fs)
-          (foldr1 HOLogic.mk_conj (map HOLogic.dest_Trueprop specs)))
-    val Q_ct = Thm.cterm_of ctxt Q
-    val ex_tuple_ct = Thm.cterm_of ctxt (HOLogic.exists_const tupleT $ Q)
-    fun discharge ((elim, spec), f) th =
+    val tuple = Thm.cterm_of ctxt (HOLogic.mk_tuple fs)
+
+    (* "\<forall>args. (\<exists>x. body) \<longrightarrow> body'" for the root existential, where body' has the Skolem
+       terms of all existentials of the group; derived under the hypotheses "H f" *)
+    val {var = (_, root_T), body = root_body, ...} = hd group
+    val root_args = map (Thm.cterm_of ctxt o Free) (snd (hd argss))
+    val root_prem_ct =
+      Thm.cterm_of ctxt (HOLogic.mk_Trueprop (HOLogic.exists_const root_T $ root_body))
+    val root_th =
+      skolemize_below (component_rules ctxt argss cfs tuple specs) names'
+        (Thm.assume root_prem_ct)
+      |> imp_intr root_prem_ct
+      |> fold_rev all_intr root_args
+
+    (* "R", in which the tuple of functions is abstracted, and "\<exists>p. R p" *)
+    val tupleT = Thm.typ_of_cterm tuple
+    val p_name = fst (Name.variant tuple_name names')
+    val R_ct =
+      Thm.cterm_of ctxt
+        (Abs (p_name, tupleT,
+          Term.abstract_over (Thm.term_of tuple, HOLogic.dest_Trueprop (Thm.prop_of root_th))))
+    fun discharge (((ex, H), spec), f) th =
       Thm.implies_elim
-        (infer_instantiate ctxt
-          [(fst (dest_Var (HOLogic.dest_Trueprop (Thm.concl_of elim))), ex_tuple_ct)] elim)
-        (Thm.forall_intr (Thm.cterm_of ctxt f) (Thm.implies_intr (Thm.cterm_of ctxt spec) th))
-    val ex_tuple =
-      Goal.prove_internal ctxt (map (Thm.cterm_of ctxt) specs)
-        (Thm.apply \<^cterm>\<open>Trueprop\<close> ex_tuple_ct)
-        (fn prems =>
-          resolve_tac ctxt
-            [Thm.instantiate' [SOME (Thm.ctyp_of ctxt tupleT)]
-              [SOME Q_ct, SOME (Thm.cterm_of ctxt tuple)] @{thm exI}] 1 THEN
-          rewrite_goals_tac ctxt
-            @{thms skolem_def [abs_def] fst_conv [THEN eq_reflection]
-              snd_conv [THEN eq_reflection]} THEN
-          resolve_tac ctxt [foldr1 (fn (th1, th2) => @{thm conjI} OF [th1, th2]) prems] 1)
-      |> fold (fn spec => fn th => Thm.implies_elim th (Thm.assume (Thm.cterm_of ctxt spec))) specs
-      |> fold_rev discharge (elims ~~ specs ~~ fs)
+        (Thm.implies_elim
+          \<^instantiate>\<open>'a = \<open>Thm.ctyp_of_cterm f\<close> and P = \<open>H\<close> and
+              R = \<open>Thm.dest_arg (Thm.cprop_of th)\<close> in
+            lemma \<open>(\<exists>x. P x) \<Longrightarrow> (\<And>x. P x \<Longrightarrow> R) \<Longrightarrow> R\<close> for P :: \<open>'a \<Rightarrow> bool\<close> by (rule exE)\<close>
+          ex)
+        (Thm.forall_intr f (Thm.implies_intr spec th))
+    val ex_R =
+      Thm.implies_elim
+        \<^instantiate>\<open>'a = \<open>Thm.ctyp_of_cterm tuple\<close> and R = \<open>R_ct\<close> and w = \<open>tuple\<close> in
+          lemma \<open>R w \<Longrightarrow> \<exists>p. R p\<close> for R :: \<open>'a \<Rightarrow> bool\<close> by (rule exI)\<close>
+        root_th
+      |> fold_rev discharge (exs ~~ Hs ~~ specs ~~ cfs)
 
     val chosen =
       Thm.implies_elim
-        (Thm.instantiate' [SOME (Thm.ctyp_of ctxt tupleT)] [SOME Q_ct]
-          @{thm someI_ex}
-         |> Conv.fconv_rule (Thm.beta_conversion true))
-        ex_tuple
+        \<^instantiate>\<open>'a = \<open>Thm.ctyp_of_cterm tuple\<close> and R = \<open>R_ct\<close> in
+          lemma \<open>\<exists>p. R p \<Longrightarrow> R (SOME p. R p)\<close> for R :: \<open>'a \<Rightarrow> bool\<close> by (rule someI_ex)\<close>
+        ex_R
 
-    val p_ct = Thm.cterm_of ctxt p
-    val hyp_ct = Thm.cterm_of ctxt (HOLogic.mk_Trueprop (betapply (Q, p)))
-    val choice_ct = Thm.cterm_of ctxt (HOLogic.choice_const tupleT $ Q)
-    fun conjuncts 1 th = [th]
-      | conjuncts n th = (th RS @{thm conjunct1}) :: conjuncts (n - 1) (th RS @{thm conjunct2})
+    val p_ct = Thm.cterm_of ctxt (Free (p_name, tupleT))
+    val hyp_R_ct =
+      Thm.apply \<^cterm>\<open>Trueprop\<close> (Thm.rhs_of (Thm.beta_conversion false (Thm.apply R_ct p_ct)))
+    val choice_ct = Thm.apply (Thm.cterm_of ctxt (HOLogic.choice_const tupleT)) R_ct
     fun finish th =
-      if member (op aconv) (Thm.hyps_of th) (Thm.term_of hyp_ct) then
+      if member (op aconv) (Thm.hyps_of th) (Thm.term_of hyp_R_ct) then
         Thm.implies_elim
-          (Thm.forall_elim choice_ct (Thm.forall_intr p_ct (Thm.implies_intr hyp_ct th))) chosen
+          (Thm.forall_elim choice_ct (Thm.forall_intr p_ct (Thm.implies_intr hyp_R_ct th))) chosen
       else th
-  in
-    (map2 (fn th => fn (_, args) =>
-        funpow (length args) (fn th => th RS @{thm spec}) th RS @{thm mp})
-      (conjuncts k (Thm.assume hyp_ct)) argss,
-     finish)
-  end
+  in (rule_of_spec root_args (Thm.assume hyp_R_ct), finish) end
 
 (* Skolem theorems with one choice term for each group of dependent existentials, later
    existentials first *)
@@ -425,10 +575,10 @@ fun grouped_skolem_theorems ctxt ax_no th =
           ([(index, old_skolem_theorem_of_def ctxt (old_skolem_term body))], I)
       | group =>
           let
-            val (ths, finish) =
+            val (th, finish) =
               skolem_theorems_of_group ctxt
                 ("sko_" ^ string_of_int ax_no ^ "_" ^ string_of_int root) group
-          in (map #index group ~~ ths, finish) end)
+          in ([(#index (hd group), th)], finish) end)
     val results = map theorems_of_root (distinct (op =) (map #root exs))
   in
     (map snd (sort (int_ord o apply2 fst o swap) (maps fst results)),
@@ -636,10 +786,9 @@ in
       (chop 2
         \<^props_pat>\<open>\<open>R ?u (skolem (fst sko_0_0) R S ?u)\<close> and
           \<open>S (skolem (fst sko_0_0) R S ?u) (skolem (snd sko_0_0) R S ?u)\<close> and
-          \<open>(\<forall>R S u. (\<exists>y. R u y \<and> (\<exists>z. S y z)) \<longrightarrow>
-              R u (skolem (fst sko_0_0) R S u) \<and> (\<exists>z. S (skolem (fst sko_0_0) R S u) z)) \<and>
-            (\<forall>R S u. (\<exists>z. S (skolem (fst sko_0_0) R S u) z) \<longrightarrow>
-              S (skolem (fst sko_0_0) R S u) (skolem (snd sko_0_0) R S u))\<close> for
+          \<open>\<forall>R S u. (\<exists>y. R u y \<and> (\<exists>z. S y z)) \<longrightarrow>
+            R u (skolem (fst sko_0_0) R S u) \<and>
+            S (skolem (fst sko_0_0) R S u) (skolem (snd sko_0_0) R S u)\<close> for
           R S :: \<open>nat \<Rightarrow> nat \<Rightarrow> bool\<close> and sko_0_0\<close>))
 
   val _ = \<^assert>
@@ -648,14 +797,10 @@ in
         \<^props_pat>\<open>\<open>P (skolem (fst sko_0_0) P R S)\<close> and
           \<open>R (skolem (fst sko_0_0) P R S) (skolem (fst (snd sko_0_0)) P R S)\<close> and
           \<open>S (skolem (fst (snd sko_0_0)) P R S) (skolem (snd (snd sko_0_0)) P R S)\<close> and
-          \<open>(\<forall>P R S. (\<exists>x. P x \<and> (\<exists>y. R x y \<and> (\<exists>z. S y z))) \<longrightarrow>
-              P (skolem (fst sko_0_0) P R S) \<and>
-              (\<exists>y. R (skolem (fst sko_0_0) P R S) y \<and> (\<exists>z. S y z))) \<and>
-            (\<forall>P R S. (\<exists>y. R (skolem (fst sko_0_0) P R S) y \<and> (\<exists>z. S y z)) \<longrightarrow>
-              R (skolem (fst sko_0_0) P R S) (skolem (fst (snd sko_0_0)) P R S) \<and>
-              (\<exists>z. S (skolem (fst (snd sko_0_0)) P R S) z)) \<and>
-            (\<forall>P R S. (\<exists>z. S (skolem (fst (snd sko_0_0)) P R S) z) \<longrightarrow>
-              S (skolem (fst (snd sko_0_0)) P R S) (skolem (snd (snd sko_0_0)) P R S))\<close> for
+          \<open>\<forall>P R S. (\<exists>x. P x \<and> (\<exists>y. R x y \<and> (\<exists>z. S y z))) \<longrightarrow>
+            P (skolem (fst sko_0_0) P R S) \<and>
+            R (skolem (fst sko_0_0) P R S) (skolem (fst (snd sko_0_0)) P R S) \<and>
+            S (skolem (fst (snd sko_0_0)) P R S) (skolem (snd (snd sko_0_0)) P R S)\<close> for
           P :: \<open>nat \<Rightarrow> bool\<close> and R S :: \<open>nat \<Rightarrow> nat \<Rightarrow> bool\<close> and sko_0_0\<close>))
 
   val _ = \<^assert>
@@ -664,10 +809,9 @@ in
         \<^props_pat>\<open>\<open>P (skolem Eps P)\<close> and
           \<open>R ?u (skolem (fst sko_0_1) R S ?u)\<close> and
           \<open>S (skolem (fst sko_0_1) R S ?u) (skolem (snd sko_0_1) R S ?u)\<close> and
-          \<open>(\<forall>R S u. (\<exists>y. R u y \<and> (\<exists>z. S y z)) \<longrightarrow>
-              R u (skolem (fst sko_0_1) R S u) \<and> (\<exists>z. S (skolem (fst sko_0_1) R S u) z)) \<and>
-            (\<forall>R S u. (\<exists>z. S (skolem (fst sko_0_1) R S u) z) \<longrightarrow>
-              S (skolem (fst sko_0_1) R S u) (skolem (snd sko_0_1) R S u))\<close> for
+          \<open>\<forall>R S u. (\<exists>y. R u y \<and> (\<exists>z. S y z)) \<longrightarrow>
+            R u (skolem (fst sko_0_1) R S u) \<and>
+            S (skolem (fst sko_0_1) R S u) (skolem (snd sko_0_1) R S u)\<close> for
           P :: \<open>nat \<Rightarrow> bool\<close> and R S :: \<open>nat \<Rightarrow> nat \<Rightarrow> bool\<close> and sko_0_1\<close>))
 
   val _ = \<^assert>
