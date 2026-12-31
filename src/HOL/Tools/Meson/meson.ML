@@ -221,6 +221,10 @@ fun add_literals \<^Const_>\<open>disj for P Q\<close> lits = add_literals Q (ad
 fun count_literals \<^Const_>\<open>disj for P Q\<close> n = count_literals Q (count_literals P n)
   | count_literals _ n = n + 1;
 
+fun all_negative \<^Const_>\<open>disj for P Q\<close> = all_negative P andalso all_negative Q
+  | all_negative \<^Const_>\<open>Not for _\<close> = true
+  | all_negative _ = false;
+
 in
 
 (*the literals of a clause, in reverse order*)
@@ -230,6 +234,12 @@ fun literals \<^Const_>\<open>Trueprop for P\<close> = add_literals P []
 (*number of literals in a term*)
 fun nliterals \<^Const_>\<open>Trueprop for P\<close> = count_literals P 0
   | nliterals _ = 1;
+
+(*Is the given disjunction an all-negative support clause?*)
+fun is_negative th =
+  (case Thm.prop_of th of
+    \<^Const_>\<open>Trueprop for P\<close> => all_negative P
+  | _ => false);
 
 end;
 
@@ -475,9 +485,6 @@ fun name_thms label =
     let fun name1 th (k, ths) =
           (k-1, Thm.put_name_hint (label ^ string_of_int k, 0) th :: ths)
     in  fn ths => #2 (fold_rev name1 ths (length ths, []))  end;
-
-(*Is the given disjunction an all-negative support clause?*)
-fun is_negative th = forall (not o #1) (literals (Thm.prop_of th));
 
 val neg_clauses = filter is_negative;
 
