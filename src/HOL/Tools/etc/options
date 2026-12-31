@@ -50,7 +50,7 @@ public option kodkod_scala : bool = false
 public option kodkod_max_threads : int = 0
   -- "default max_threads for Nitpick/Kodkod (0: maximum of Java/Scala platform)"
 
-option meson_old_skolem_max_size : int = 10000 for content
+option meson_old_skolem_max_size : int = 0 for content
   -- "max. size of separate Skolem terms in Meson clausification before grouping them"
 
 
