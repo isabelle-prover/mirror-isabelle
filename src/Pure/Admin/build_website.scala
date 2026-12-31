@@ -190,7 +190,7 @@ object Build_Website {
         ): Unit = {
           val source = Url.dir_path(File.standard_path(src), direct = direct)
           val args = if (clean) List("--delete") else Nil
-          rsync_context.exec(chmod = "g+rw", chown = ":isabelle", filter = filter,
+          rsync_context.exec(chmod = "g+rw,Dg+s", chown = ":isabelle", filter = filter,
             args = args ::: List("--", source, rsync_context.target(target))).check
         }
 
