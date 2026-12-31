@@ -214,12 +214,15 @@ fun has_conns bs =
 
 local
 
-fun add_literals \<^Const_>\<open>disj for P Q\<close> lits = add_literals Q (add_literals P lits)
-  | add_literals \<^Const_>\<open>Not for P\<close> lits = (false, P) :: lits
-  | add_literals P lits = (true, P) :: lits;
-
 fun count_literals \<^Const_>\<open>disj for P Q\<close> n = count_literals Q (count_literals P n)
   | count_literals _ n = n + 1;
+
+(*NONE at the first repeated literal*)
+fun add_distinct_literals \<^Const_>\<open>disj for P Q\<close> lits =
+      (case add_distinct_literals P lits of
+        SOME lits' => add_distinct_literals Q lits'
+      | NONE => NONE)
+  | add_distinct_literals P lits = if member (op =) lits P then NONE else SOME (P :: lits);
 
 fun all_negative \<^Const_>\<open>disj for P Q\<close> = all_negative P andalso all_negative Q
   | all_negative \<^Const_>\<open>Not for _\<close> = true
@@ -227,13 +230,12 @@ fun all_negative \<^Const_>\<open>disj for P Q\<close> = all_negative P andalso 
 
 in
 
-(*the literals of a clause, in reverse order*)
-fun literals \<^Const_>\<open>Trueprop for P\<close> = add_literals P []
-  | literals P = [(true, P)];
-
 (*number of literals in a term*)
 fun nliterals \<^Const_>\<open>Trueprop for P\<close> = count_literals P 0
   | nliterals _ = 1;
+
+fun has_duplicate_literals \<^Const_>\<open>Trueprop for P\<close> = is_none (add_distinct_literals P [])
+  | has_duplicate_literals _ = false;
 
 (*Is the given disjunction an all-negative support clause?*)
 fun is_negative th =
@@ -324,7 +326,7 @@ fun nodups_aux ctxt rls th = nodups_aux ctxt rls (th RS disj_assoc)
 
 (*Remove duplicate literals, if there are any*)
 fun nodups ctxt th =
-  if has_duplicates (op =) (literals (Thm.prop_of th))
+  if has_duplicate_literals (Thm.prop_of th)
     then nodups_aux ctxt [] th
     else th;
 
