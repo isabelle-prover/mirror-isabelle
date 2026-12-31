@@ -20,8 +20,6 @@ sig
   val presimplified_consts : string list
   val presimplify: simp_options -> Proof.context -> thm -> thm
   val make_nnf: simp_options -> Proof.context -> thm -> thm
-  val choice_theorems : theory -> thm list
-  val skolemize_with_choice_theorems : simp_options -> Proof.context -> thm list -> thm -> thm
   val skolemize : simp_options -> Proof.context -> thm -> thm
   val cong_extensionalize_thm : Proof.context -> thm -> thm
   val abs_extensionalize_conv : Proof.context -> conv
@@ -214,13 +212,38 @@ fun has_conns bs =
 
 (**** Clause handling ****)
 
-fun literals \<^Const_>\<open>Trueprop for P\<close> = literals P
-  | literals \<^Const_>\<open>disj for P Q\<close> = literals P @ literals Q
-  | literals \<^Const_>\<open>Not for P\<close> = [(false,P)]
-  | literals P = [(true,P)];
+local
+
+fun count_literals \<^Const_>\<open>disj for P Q\<close> n = count_literals Q (count_literals P n)
+  | count_literals _ n = n + 1;
+
+(*NONE at the first repeated literal*)
+fun add_distinct_literals \<^Const_>\<open>disj for P Q\<close> lits =
+      (case add_distinct_literals P lits of
+        SOME lits' => add_distinct_literals Q lits'
+      | NONE => NONE)
+  | add_distinct_literals P lits = if member (op =) lits P then NONE else SOME (P :: lits);
+
+fun all_negative \<^Const_>\<open>disj for P Q\<close> = all_negative P andalso all_negative Q
+  | all_negative \<^Const_>\<open>Not for _\<close> = true
+  | all_negative _ = false;
+
+in
 
 (*number of literals in a term*)
-val nliterals = length o literals;
+fun nliterals \<^Const_>\<open>Trueprop for P\<close> = count_literals P 0
+  | nliterals _ = 1;
+
+fun has_duplicate_literals \<^Const_>\<open>Trueprop for P\<close> = is_none (add_distinct_literals P [])
+  | has_duplicate_literals _ = false;
+
+(*Is the given disjunction an all-negative support clause?*)
+fun is_negative th =
+  (case Thm.prop_of th of
+    \<^Const_>\<open>Trueprop for P\<close> => all_negative P
+  | _ => false);
+
+end;
 
 
 (*** Tautology Checking ***)
@@ -303,7 +326,7 @@ fun nodups_aux ctxt rls th = nodups_aux ctxt rls (th RS disj_assoc)
 
 (*Remove duplicate literals, if there are any*)
 fun nodups ctxt th =
-  if has_duplicates (op =) (literals (Thm.prop_of th))
+  if has_duplicate_literals (Thm.prop_of th)
     then nodups_aux ctxt [] th
     else th;
 
@@ -465,9 +488,6 @@ fun name_thms label =
           (k-1, Thm.put_name_hint (label ^ string_of_int k, 0) th :: ths)
     in  fn ths => #2 (fold_rev name1 ths (length ths, []))  end;
 
-(*Is the given disjunction an all-negative support clause?*)
-fun is_negative th = forall (not o #1) (literals (Thm.prop_of th));
-
 val neg_clauses = filter is_negative;
 
 
@@ -563,19 +583,15 @@ fun make_nnf simp_options ctxt th =
     [] => th |> presimplify simp_options ctxt |> make_nnf1 ctxt
   | _ => raise THM ("make_nnf: premises in argument", 0, [th]));
 
-fun choice_theorems thy =
-  try (Global_Theory.get_thm thy) "Hilbert_Choice.choice" |> the_list
-
 (* Pull existential quantifiers to front. This accomplishes Skolemization for
    clauses that arise from a subgoal. *)
-fun skolemize_with_choice_theorems simp_options ctxt choice_ths =
+fun skolemize simp_options ctxt =
   let
     fun aux th =
       if not (has_conns [\<^const_name>\<open>Ex\<close>] (Thm.prop_of th)) then
         th
       else
-        tryres (th, choice_ths @
-                    [conj_exD1, conj_exD2, disj_exD, disj_exD1, disj_exD2])
+        tryres (th, [@{thm choice}, conj_exD1, conj_exD2, disj_exD, disj_exD1, disj_exD2])
         |> aux
         handle THM ("tryres", _, _) =>
                tryres (th, [conj_forward, disj_forward, all_forward])
@@ -585,11 +601,6 @@ fun skolemize_with_choice_theorems simp_options ctxt choice_ths =
                       rename_bound_vars_RS th ex_forward
                       |> forward_res ctxt aux
   in aux o make_nnf simp_options ctxt end
-
-fun skolemize simp_options ctxt =
-  let val thy = Proof_Context.theory_of ctxt in
-    skolemize_with_choice_theorems simp_options ctxt (choice_theorems thy)
-  end
 
 exception NO_F_PATTERN of unit
 

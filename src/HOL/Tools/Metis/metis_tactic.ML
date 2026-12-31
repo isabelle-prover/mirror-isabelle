@@ -15,7 +15,6 @@ sig
   val verbose : bool Config.T
   val instantiate : bool Config.T
   val instantiate_undefined : bool Config.T
-  val new_skolem : bool Config.T
   val advisory_simp : bool Config.T
   val pretty_name_inst : Proof.context -> string * inst -> Pretty.T
   val string_of_name_inst : Proof.context -> string * inst -> string
@@ -37,7 +36,6 @@ open Metis_Generate
 open Metis_Reconstruct
 open Metis_Instantiations
 
-val new_skolem = Attrib.setup_config_bool \<^binding>\<open>metis_new_skolem\<close> (K false)
 val advisory_simp = Attrib.setup_config_bool \<^binding>\<open>metis_advisory_simp\<close> (K true)
 
 (*Determining which axiom clauses are actually used*)
@@ -144,7 +142,6 @@ fun FOL_SOLVE infer_params th_name type_encs lam_trans clausify_refl ctxt cls0 u
   let
     val thy = Proof_Context.theory_of ctxt
 
-    val new_skolem = Config.get ctxt new_skolem orelse null (Meson.choice_theorems thy)
     val do_lams = lam_trans = liftingN ? introduce_lam_wrappers ctxt
     val arg_th_cls_pairs =
       map_index (fn (j, th) =>
@@ -152,11 +149,10 @@ fun FOL_SOLVE infer_params th_name type_encs lam_trans clausify_refl ctxt cls0 u
           th
           |> Drule.eta_contraction_rule
           |> Meson_Clausify.cnf_axiom Meson.simp_options_all_true ctxt
-               {new_skolem = new_skolem, combs = (lam_trans = combsN), refl = clausify_refl} j
-          ||> map do_lams))
+               {combs = (lam_trans = combsN), refl = clausify_refl} j
+          |> map do_lams))
         (schem_usings @ arg_thms)
-    val ths = maps (snd o snd) arg_th_cls_pairs
-    val dischargers = map (fst o snd) arg_th_cls_pairs
+    val ths = maps snd arg_th_cls_pairs
     val cls = cls0 |> map (Drule.eta_contraction_rule #> do_lams)
     val _ = trace_msg ctxt (K "FOL_SOLVE: CONJECTURE CLAUSES")
     val _ = List.app (fn th => trace_msg ctxt (fn () => Thm.string_of_thm ctxt th)) cls
@@ -208,7 +204,7 @@ fun FOL_SOLVE infer_params th_name type_encs lam_trans clausify_refl ctxt cls0 u
             val _ = List.app (fn th => trace_msg ctxt (fn () => Thm.string_of_thm ctxt th)) used
 
             val unused_ths = arg_th_cls_pairs
-              |> filter_out (have_common_thm ctxt used o #2 o #2)
+              |> filter_out (have_common_thm ctxt used o #2)
               |> map #1
             val _ =
               infer_params := SOME {
@@ -216,9 +212,8 @@ fun FOL_SOLVE infer_params th_name type_encs lam_trans clausify_refl ctxt cls0 u
                 type_enc = type_enc_str,
                 lam_trans = lam_trans,
                 th_name = th_name,
-                new_skolem = new_skolem,
                 using_th_cls_pairs = using_th_cls_pairs, 
-                arg_th_cls_pairs = map (apsnd snd) arg_th_cls_pairs,
+                arg_th_cls_pairs = arg_th_cls_pairs,
                 lifted = fst concealed,
                 sym_tab = sym_tab,
                 axioms = axioms,
@@ -240,7 +235,7 @@ fun FOL_SOLVE infer_params th_name type_encs lam_trans clausify_refl ctxt cls0 u
             (case result of
               (_, ith) :: _ =>
                 (trace_msg ctxt (fn () => "Success: " ^ Thm.string_of_thm ctxt ith);
-                  [discharge_skolem_premises ctxt dischargers ith])
+                  [ith])
             | _ => (trace_msg ctxt (K "Metis: No result"); []))
           end
         | Metis_Resolution.Satisfiable _ =>

@@ -54,7 +54,6 @@ sig
   val lam_lifted_poly_prefix : string
   val skolem_const_prefix : string
   val old_skolem_const_prefix : string
-  val new_skolem_const_prefix : string
   val combinator_prefix : string
   val class_decl_prefix : string
   val type_decl_prefix : string
@@ -87,7 +86,6 @@ sig
   val proxify_const : string -> (string * string) option
   val invert_const : string -> string
   val unproxify_const : string -> string
-  val new_skolem_var_name_of_const : string -> string
   val atp_logical_consts : string list
   val atp_irrelevant_consts : string list
   val atp_widely_irrelevant_consts : string list
@@ -240,7 +238,6 @@ val lam_lifted_poly_prefix = lam_lifted_prefix ^ "p"
 
 val skolem_const_prefix = atp_prefix ^ "Sko"
 val old_skolem_const_prefix = skolem_const_prefix ^ "o"
-val new_skolem_const_prefix = skolem_const_prefix ^ "n"
 
 val combinator_prefix = "COMB"
 
@@ -396,10 +393,6 @@ fun make_fixed_const \<^const_name>\<open>HOL.eq\<close> = tptp_old_equal
 fun make_fixed_type_const c = type_const_prefix ^ lookup_const c
 
 fun make_class clas = class_prefix ^ ascii_of clas
-
-fun new_skolem_var_name_of_const s =
-  let val ss = Long_Name.explode s
-  in nth ss (length ss - 2) end
 
 (* These are ignored anyway by the relevance filter (unless they appear in
    higher-order places) but not by the monomorphizer. *)
@@ -558,10 +551,6 @@ fun strip_iterm_comb u =
 
 fun atomic_types_of T = fold_atyps (insert (op =)) T []
 
-fun new_skolem_const_name s num_T_args =
-  [new_skolem_const_prefix, s, string_of_int num_T_args]
-  |> Long_Name.implode
-
 val alpha_to_beta = Logic.varifyT_global \<^typ>\<open>'a => 'b\<close>
 val alpha_to_beta_to_alpha_to_beta = alpha_to_beta --> alpha_to_beta
 
@@ -616,13 +605,7 @@ fun iterm_of_term thy type_enc =
          atomic_types_of T)
       | iot _ _ (Free (s, T)) = (IConst (`make_fixed_var s, T, []), atomic_types_of T)
       | iot _ _ (Var (v as (s, _), T)) =
-        (if String.isPrefix Meson_Clausify.new_skolem_var_prefix s then
-           let
-             val Ts = T |> strip_type |> swap |> op ::
-             val s' = new_skolem_const_name s (length Ts)
-           in IConst (`make_fixed_const s', T, Ts) end
-         else
-           IVar ((make_schematic_var v, s), T), atomic_types_of T)
+        (IVar ((make_schematic_var v, s), T), atomic_types_of T)
       | iot _ bs (Bound j) =
         nth bs j |> (fn (_, (name, T)) => (IConst (name, T, []), atomic_types_of T))
       | iot fool bs (Abs (s, T, t)) =

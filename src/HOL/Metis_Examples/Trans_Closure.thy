@@ -11,8 +11,6 @@ theory Trans_Closure
 imports Main
 begin
 
-declare [[metis_new_skolem]]
-
 type_synonym addr = nat
 
 datatype val
@@ -36,7 +34,7 @@ proof -
   assume A4: "(b, c) \<in> R\<^sup>*"
   have F1: "f c \<noteq> f b" using A2 A1 by metis
   have F2: "\<forall>u. (b, u) \<in> R \<longrightarrow> (a, u) \<in> R\<^sup>*" using A3 by (metis transitive_closure_trans(6))
-  have F3: "\<exists>x. (b, x b c R) \<in> R \<or> c = b" using A4 by (metis converse_rtranclE)
+  have F3: "\<exists>x. (b, x R b c) \<in> R \<or> c = b" using A4 by (metis converse_rtranclE)
   have "c \<noteq> b" using F1 by metis
   hence "\<exists>u. (b, u) \<in> R" using F3 by metis
   thus "\<exists>c. (b, c) \<in> R \<and> (a, c) \<in> R\<^sup>*" using F2 by metis

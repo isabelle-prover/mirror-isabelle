@@ -18,22 +18,6 @@ declare [[meson_max_clauses = 10]]
 axiomatization q :: "nat \<Rightarrow> nat \<Rightarrow> bool" where
 qax: "\<exists>b. \<forall>a. (q b a \<and> q 0 0 \<and> q 1 a \<and> q a 1) \<or> (q 0 1 \<and> q 1 0 \<and> q a b \<and> q 1 1)"
 
-declare [[metis_new_skolem = false]]
-
-lemma "\<exists>b. \<forall>a. (q b a \<or> q a b)"
-by (metis qax)
-
-lemma "\<exists>b. \<forall>a. (q b a \<or> q a b)"
-by (metis (full_types) qax)
-
-lemma "\<exists>b. \<forall>a. (q b a \<and> q 0 0 \<and> q 1 a \<and> q a 1) \<or> (q 0 1 \<and> q 1 0 \<and> q a b \<and> q 1 1)"
-by (metis qax)
-
-lemma "\<exists>b. \<forall>a. (q b a \<and> q 0 0 \<and> q 1 a \<and> q a 1) \<or> (q 0 1 \<and> q 1 0 \<and> q a b \<and> q 1 1)"
-by (metis (full_types) qax)
-
-declare [[metis_new_skolem]]
-
 lemma "\<exists>b. \<forall>a. (q b a \<or> q a b)"
 by (metis qax)
 
@@ -53,16 +37,6 @@ rax: "(r 0 0 \<and> r 0 1 \<and> r 0 2 \<and> r 0 3) \<or>
       (r 1 0 \<and> r 1 1 \<and> r 1 2 \<and> r 1 3) \<or>
       (r 2 0 \<and> r 2 1 \<and> r 2 2 \<and> r 2 3) \<or>
       (r 3 0 \<and> r 3 1 \<and> r 3 2 \<and> r 3 3)"
-
-declare [[metis_new_skolem = false]]
-
-lemma "r 0 0 \<or> r 1 1 \<or> r 2 2 \<or> r 3 3"
-by (metis rax)
-
-lemma "r 0 0 \<or> r 1 1 \<or> r 2 2 \<or> r 3 3"
-by (metis (full_types) rax)
-
-declare [[metis_new_skolem]]
 
 lemma "r 0 0 \<or> r 1 1 \<or> r 2 2 \<or> r 3 3"
 by (metis rax)
@@ -88,18 +62,6 @@ text \<open>Definitional CNF for goal\<close>
 axiomatization p :: "nat \<Rightarrow> nat \<Rightarrow> bool" where
 pax: "\<exists>b. \<forall>a. (p b a \<and> p 0 0 \<and> p 1 a) \<or> (p 0 1 \<and> p 1 0 \<and> p a b)"
 
-declare [[metis_new_skolem = false]]
-
-lemma "\<exists>b. \<forall>a. \<exists>x. (p b a \<or> x) \<and> (p 0 0 \<or> x) \<and> (p 1 a \<or> x) \<and>
-                   (p 0 1 \<or> \<not> x) \<and> (p 1 0 \<or> \<not> x) \<and> (p a b \<or> \<not> x)"
-by (metis pax)
-
-lemma "\<exists>b. \<forall>a. \<exists>x. (p b a \<or> x) \<and> (p 0 0 \<or> x) \<and> (p 1 a \<or> x) \<and>
-                   (p 0 1 \<or> \<not> x) \<and> (p 1 0 \<or> \<not> x) \<and> (p a b \<or> \<not> x)"
-by (metis (full_types) pax)
-
-declare [[metis_new_skolem]]
-
 lemma "\<exists>b. \<forall>a. \<exists>x. (p b a \<or> x) \<and> (p 0 0 \<or> x) \<and> (p 1 a \<or> x) \<and>
                    (p 0 1 \<or> \<not> x) \<and> (p 1 0 \<or> \<not> x) \<and> (p a b \<or> \<not> x)"
 by (metis pax)
@@ -109,9 +71,7 @@ lemma "\<exists>b. \<forall>a. \<exists>x. (p b a \<or> x) \<and> (p 0 0 \<or> x
 by (metis (full_types) pax)
 
 
-text \<open>New Skolemizer\<close>
-
-declare [[metis_new_skolem]]
+text \<open>Skolemization\<close>
 
 lemma
   fixes x :: real
@@ -142,5 +102,33 @@ using list.sel(3) by fast
 
 lemma "(\<exists>ys::nat list. tl ys = xs) \<and> (\<exists>bs::int list. tl bs = as)"
 by (metis ex_tl)
+
+
+text \<open>Nested existentials: old-style Skolem terms can be exponentially large, and grouped ones
+must stay small enough for higher-order unification\<close>
+
+ML \<open>
+\<^assert>
+  (Meson_Clausify.cnf_axiom Meson.simp_options_all_true \<^context> {combs = true, refl = true} 0
+      @{thm char.expand}
+    |> fold (Integer.max o size_of_term o Thm.prop_of) |> (fn f => f 0 < 20000))
+\<close>
+
+lemma
+  fixes p p' k k' a b c :: nat
+  assumes "p \<le> k * a" "p' \<le> k' * b" "b \<le> c"
+  shows "p + p' \<le> k * a + k' * c"
+  using [[meson_old_skolem_max_size = 0]] assms
+  by (meson add_mono mult_le_mono2 order_subst1)
+
+inductive_set path :: "('a \<times> 'b \<times> 'a) set \<Rightarrow> ('a list \<times> 'b list) set" for R where
+  path_refl: "([s], []) \<in> path R"
+| path_step: "(s' # ss, w) \<in> path R \<Longrightarrow> (s, l, s') \<in> R \<Longrightarrow> (s # s' # ss, l # w) \<in> path R"
+
+lemma
+  assumes "(ss, w) \<in> path R" "w \<noteq> []"
+  shows "(tl ss, tl w) \<in> path R"
+  using [[meson_old_skolem_max_size = 0]] assms
+  by (metis path.simps list.sel(3))
 
 end

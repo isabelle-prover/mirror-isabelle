@@ -12,8 +12,6 @@ theory Type_Encodings
 imports Main
 begin
 
-declare [[metis_new_skolem]]
-
 text \<open>Setup for testing Metis exhaustively\<close>
 
 lemma fork: "P \<Longrightarrow> P \<Longrightarrow> P" by assumption

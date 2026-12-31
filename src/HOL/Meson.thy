@@ -8,7 +8,7 @@
 section \<open>MESON Proof Method\<close>
 
 theory Meson
-imports Nat
+imports Hilbert_Choice
 begin
 
 subsection \<open>Negation Normal Form\<close>
@@ -186,13 +186,34 @@ subsection \<open>Skolemization helpers\<close>
 definition skolem :: "'a \<Rightarrow> 'a" where
 "skolem = (\<lambda>x. x)"
 
-lemma skolem_COMBK_iff: "P \<longleftrightarrow> skolem (COMBK P (i::nat))"
-unfolding skolem_def COMBK_def by (rule refl)
-
-lemmas skolem_COMBK_I = iffD1 [OF skolem_COMBK_iff]
-
 
 subsection \<open>Meson package\<close>
+
+text \<open>
+  Propositions with schematic variables in ML, e.g., for the examples of clauses in
+  \<^file>\<open>Tools/Meson/meson_clausify.ML\<close>. The propositions are read together, in the static
+  context extended by the given variables; the result is a list of terms. For example:
+
+    \<^verbatim>\<open>\<^props_pat>\<open>\<open>R ?u (f p ?u)\<close> and \<open>S (f p ?u) (g p ?u)\<close> for R S :: \<open>nat \<Rightarrow> nat \<Rightarrow> bool\<close> and p\<close>\<close>
+\<close>
+
+setup \<open>
+  ML_Antiquotation.inline_embedded \<^binding>\<open>props_pat\<close>
+    (Args.context -- Scan.lift Parse.embedded_input >> (fn (ctxt, input) =>
+      let
+        val (props, fixes) =
+          Parse.read_embedded ctxt
+            (Keyword.add_minor_keywords ["and", "for", "::"] Keyword.empty_keywords)
+            (Parse.and_list1 Parse.embedded_inner_syntax -- Parse.for_fixes) input
+      in
+        Syntax.read_props
+          (Proof_Context.set_mode Proof_Context.mode_pattern
+            (snd (Proof_Context.add_fixes_cmd fixes ctxt)))
+          props
+        |> ML_Syntax.print_list ML_Syntax.print_term
+        |> ML_Syntax.atomic
+      end))
+\<close>
 
 ML_file \<open>Tools/Meson/meson.ML\<close>
 ML_file \<open>Tools/Meson/meson_clausify.ML\<close>
@@ -203,5 +224,5 @@ hide_fact (open) not_conjD not_disjD not_notD not_allD not_exD imp_to_disjD
     not_impD iff_to_disjD not_iffD not_refl_disj_D conj_exD1 conj_exD2 disj_exD
     disj_exD1 disj_exD2 disj_assoc disj_comm disj_FalseD1 disj_FalseD2 TruepropI
     ext_cong_neq COMBI_def COMBK_def COMBB_def COMBC_def COMBS_def abs_I abs_K
-    abs_B abs_C abs_S skolem_def skolem_COMBK_iff skolem_COMBK_I
+    abs_B abs_C abs_S skolem_def
 end

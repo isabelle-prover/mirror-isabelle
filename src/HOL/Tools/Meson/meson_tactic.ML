@@ -14,10 +14,15 @@ structure Meson_Tactic : MESON_TACTIC =
 struct
 
 fun meson_general_tac ctxt ths =
-  let val ctxt' = put_claset HOL_cs ctxt
+  let
+    val ctxt' = put_claset HOL_cs ctxt
+    val (clauses, finishes) =
+      split_list (map_index (fn (i, th) =>
+        Meson_Clausify.cnf_axiom_deferred Meson.simp_options_all_true ctxt'
+          {combs = true, refl = true} i th) ths)
   in
-    Meson.meson_tac ctxt' (maps (snd o Meson_Clausify.cnf_axiom Meson.simp_options_all_true ctxt'
-      {new_skolem = false, combs = true, refl = true} 0) ths)
+    (* replace the remaining placeholders of Skolem functions in the proved goal *)
+    Seq.map (fold I finishes) oo Meson.meson_tac ctxt' (flat clauses)
   end
 
 (* This is part of a workaround to avoid freezing schematic variables in \<^text>\<open>using\<close> facts. See

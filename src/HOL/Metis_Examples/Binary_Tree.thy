@@ -11,8 +11,6 @@ theory Binary_Tree
 imports Main
 begin
 
-declare [[metis_new_skolem]]
-
 datatype 'a bt =
     Lf
   | Br 'a  "'a bt"  "'a bt"

@@ -13,7 +13,6 @@ sig
     type_enc : string,
     lam_trans : string,
     th_name : thm -> string option,
-    new_skolem : bool,
     using_th_cls_pairs : (thm * thm list) list,
     arg_th_cls_pairs : (thm * thm list) list,
     lifted : (string * term) list,
@@ -51,7 +50,6 @@ type infer_params = {
   type_enc : string,
   lam_trans : string,
   th_name : thm -> string option,
-  new_skolem : bool,
   using_th_cls_pairs : (thm * thm list) list,
   arg_th_cls_pairs : (thm * thm list) list,
   lifted : (string * term) list,
@@ -164,7 +162,7 @@ fun metis_axiom_to_thm ctxt {th_name, axioms, ...} th_cls_pairs (msubst, maxiom)
 (* Build a table : term Vartab.table list Thmtab.table that maps a theorem to a
  * list of variable substitutions (theorems can be instantiated multiple times)
  * from Metis substitutions *)
-fun metis_substs_to_table ctxt {infer_ctxt, type_enc, lifted, new_skolem, sym_tab, ...}
+fun metis_substs_to_table ctxt {infer_ctxt, type_enc, lifted, sym_tab, ...}
     th_of_vars th_msubsts =
   let
     val _ = trace_msg ctxt (K "AXIOM SUBSTITUTIONS")
@@ -185,10 +183,9 @@ fun metis_substs_to_table ctxt {infer_ctxt, type_enc, lifted, new_skolem, sym_ta
       singleton (Type_Infer_Context.infer_types_finished
         (Proof_Context.set_mode Proof_Context.mode_pattern infer_ctxt))
 
-    (* "undefined" if allowed and not using new_skolem, "_" otherwise. *)
+    (* "undefined" if allowed, "_" otherwise. *)
     val undefined_pattern =
-      (* new_skolem uses schematic variables which should not be instantiated with "undefined" *)
-      if not new_skolem andalso Config.get ctxt instantiate_undefined then
+      if Config.get ctxt instantiate_undefined then
         Const o (pair @{const_name "undefined"})
       else
         Term.dummy_pattern
